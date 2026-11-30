@@ -1566,6 +1566,11 @@ activeVessels.push({
     return start + (end - start) * factor;
 }
 
+function interpolateAngle(startAngle, endAngle, factor) {
+    // Normalize difference to [-180, 180] so the ship always turns the shortest way
+    const diff = ((endAngle - startAngle + 540) % 360) - 180;
+    return (startAngle + diff * factor + 360) % 360;
+}
 
 
 //HELPER FOR NAMES
@@ -1635,55 +1640,38 @@ if (tooltipEl) {
             return; 
         }
 
-        // CASE C: En Route (Smooth Sub-Minute Segment Interpolation)
-        let matchedIndex = 0;
-        for (let i = totalPoints - 2; i >= 0; i--) {
-            if (clockMinutes >= timeToMinutes(vessel.track[i].time)) {
-                matchedIndex = i;
-                break;
-            }
-        }
+ // Current segment heading
+const currentHeading = getBearing(
+    currentPoint.lat, currentPoint.lng,
+    nextPoint.lat, nextPoint.lng
+);
 
-        vessel.currentIndex = matchedIndex;
-        const currentPoint = vessel.track[matchedIndex];
-        const nextPoint = vessel.track[matchedIndex + 1];
+// Previous segment heading (falls back to current if on the first leg)
+const prevPoint = vessel.track[matchedIndex - 1];
+const prevHeading = prevPoint
+    ? getBearing(prevPoint.lat, prevPoint.lng, currentPoint.lat, currentPoint.lng)
+    : currentHeading;
 
-        const currentMinutes = timeToMinutes(currentPoint.time);
-        const nextMinutes = timeToMinutes(nextPoint.time);	
+// Upcoming segment heading (falls back to current if on the final leg)
+const afterNextPoint = vessel.track[matchedIndex + 2];
+const nextHeading = afterNextPoint
+    ? getBearing(nextPoint.lat, nextPoint.lng, afterNextPoint.lat, afterNextPoint.lng)
+    : currentHeading;
 
-        let progress = 0;
-        if (nextMinutes > currentMinutes) {
-            // This now returns a true float value (e.g. 0.4523 instead of just 0 or 1)
-            progress = (clockMinutes - currentMinutes) / (nextMinutes - currentMinutes);
-        }
-        vessel.progress = Math.max(0, Math.min(1, progress));
+// Blend over the first 25% and last 25% of each leg (turnWindow = 0.25)
+const turnWindow = 0.25;
+let heading = currentHeading;
 
-        const lat = interpolate(currentPoint.lat, nextPoint.lat, vessel.progress);
-        const lng = interpolate(currentPoint.lng, nextPoint.lng, vessel.progress);
-
-        const heading = getBearing(currentPoint.lat, currentPoint.lng, nextPoint.lat, nextPoint.lng);
-
-	if (vessel.ship) {
-    vessel.ship.setLatLngs(getShipShape(lat, lng, heading));
-    vessel.ship.bringToFront();
-    updateShipTooltip(vessel, lat, lng); // <-- ADD THIS LINE
+if (vessel.progress < turnWindow && prevPoint) {
+    // Finishing the turn from the previous leg
+    const t = 0.5 + (vessel.progress / turnWindow) * 0.5;
+    heading = interpolateAngle(prevHeading, currentHeading, t);
+} else if (vessel.progress > (1 - turnWindow) && afterNextPoint) {
+    // Starting the turn into the next leg
+    const t = ((vessel.progress - (1 - turnWindow)) / turnWindow) * 0.5;
+    heading = interpolateAngle(currentHeading, nextHeading, t);
 }
 
-
-	if (vessel.trackLine) {
-    const pastPoints = vessel.track
-        .slice(0, matchedIndex + 1)
-        .map(p => [p.lat, p.lng]);
-    pastPoints.push([lat, lng]);
-    vessel.trackLine.setLatLngs(pastPoints);
-}
-    });
-
-    // Request the browser to execute this function on the very next screen refresh frame
-    if (simulationRunning) {
-        
-    }
-}
 
 
 
