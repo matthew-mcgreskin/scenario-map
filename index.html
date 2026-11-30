@@ -1584,11 +1584,9 @@ function updateShipTooltip(vessel, lat, lng) {
 
 
 function advanceSimulation(forceUpdate = false) {
-
-	 // FIX: Allow manual slider scrubbing even when paused
+    // Allow manual slider scrubbing even when paused
     if (!simulationRunning && !forceUpdate) return;
 
-    // Uses the high-precision smoothClockMinutes instead of the truncated string clock
     const clockMinutes = smoothClockMinutes;
 
     activeVessels.forEach(vessel => {
@@ -1598,20 +1596,19 @@ function advanceSimulation(forceUpdate = false) {
         const totalStartMinutes = timeToMinutes(vessel.track[0].time);
         const totalEndMinutes = timeToMinutes(vessel.track[totalPoints - 1].time);
 
-       // Visibility Toggles
-const isStationary = totalPoints === 1;
-const isVisible = isStationary || clockMinutes >= totalStartMinutes;
+        // Visibility Toggles
+        const isStationary = totalPoints === 1;
+        const isVisible = isStationary || clockMinutes >= totalStartMinutes;
 
-if (vessel.ship && typeof vessel.ship.setOpacity === 'function') {
-    vessel.ship.setOpacity(isVisible ? 1 : 0);
-}
-const tooltipEl = vessel.ship.getTooltip()?.getElement();
-if (tooltipEl) {
-    tooltipEl.style.display = isVisible ? "" : "none";
-}
+        if (vessel.ship && typeof vessel.ship.setOpacity === 'function') {
+            vessel.ship.setOpacity(isVisible ? 1 : 0);
+        }
+        const tooltipEl = vessel.ship.getTooltip()?.getElement();
+        if (tooltipEl) {
+            tooltipEl.style.display = isVisible ? "" : "none";
+        }
 
-
-       // CASE A: Not started yet
+        // CASE A: Not started yet
         if (clockMinutes < totalStartMinutes) {
             const firstPoint = vessel.track[0];
             const nextPoint = vessel.track[1] || firstPoint;
@@ -1625,7 +1622,7 @@ if (tooltipEl) {
             return; 
         }
 
-     // CASE B: Reached Destination
+        // CASE B: Reached Destination
         if (clockMinutes >= totalEndMinutes) {
             const lastPoint = vessel.track[totalPoints - 1];
             const prevPoint = vessel.track[totalPoints - 2] || lastPoint;
@@ -1640,38 +1637,73 @@ if (tooltipEl) {
             return; 
         }
 
- // Current segment heading
-const currentHeading = getBearing(
-    currentPoint.lat, currentPoint.lng,
-    nextPoint.lat, nextPoint.lng
-);
+        // CASE C: En Route (Smooth Sub-Minute Segment Interpolation)
+        let matchedIndex = 0;
+        for (let i = totalPoints - 2; i >= 0; i--) {
+            if (clockMinutes >= timeToMinutes(vessel.track[i].time)) {
+                matchedIndex = i;
+                break;
+            }
+        }
 
-// Previous segment heading (falls back to current if on the first leg)
-const prevPoint = vessel.track[matchedIndex - 1];
-const prevHeading = prevPoint
-    ? getBearing(prevPoint.lat, prevPoint.lng, currentPoint.lat, currentPoint.lng)
-    : currentHeading;
+        vessel.currentIndex = matchedIndex;
+        const currentPoint = vessel.track[matchedIndex];
+        const nextPoint = vessel.track[matchedIndex + 1];
 
-// Upcoming segment heading (falls back to current if on the final leg)
-const afterNextPoint = vessel.track[matchedIndex + 2];
-const nextHeading = afterNextPoint
-    ? getBearing(nextPoint.lat, nextPoint.lng, afterNextPoint.lat, afterNextPoint.lng)
-    : currentHeading;
+        const currentMinutes = timeToMinutes(currentPoint.time);
+        const nextMinutes = timeToMinutes(nextPoint.time);	
 
-// Blend over the first 25% and last 25% of each leg (turnWindow = 0.25)
-const turnWindow = 0.25;
-let heading = currentHeading;
+        let progress = 0;
+        if (nextMinutes > currentMinutes) {
+            progress = (clockMinutes - currentMinutes) / (nextMinutes - currentMinutes);
+        }
+        vessel.progress = Math.max(0, Math.min(1, progress));
 
-if (vessel.progress < turnWindow && prevPoint) {
-    // Finishing the turn from the previous leg
-    const t = 0.5 + (vessel.progress / turnWindow) * 0.5;
-    heading = interpolateAngle(prevHeading, currentHeading, t);
-} else if (vessel.progress > (1 - turnWindow) && afterNextPoint) {
-    // Starting the turn into the next leg
-    const t = ((vessel.progress - (1 - turnWindow)) / turnWindow) * 0.5;
-    heading = interpolateAngle(currentHeading, nextHeading, t);
+        const lat = interpolate(currentPoint.lat, nextPoint.lat, vessel.progress);
+        const lng = interpolate(currentPoint.lng, nextPoint.lng, vessel.progress);
+
+        // Smooth heading turn interpolation
+        const currentHeading = getBearing(
+            currentPoint.lat, currentPoint.lng,
+            nextPoint.lat, nextPoint.lng
+        );
+
+        const prevPoint = vessel.track[matchedIndex - 1];
+        const prevHeading = prevPoint
+            ? getBearing(prevPoint.lat, prevPoint.lng, currentPoint.lat, currentPoint.lng)
+            : currentHeading;
+
+        const afterNextPoint = vessel.track[matchedIndex + 2];
+        const nextHeading = afterNextPoint
+            ? getBearing(nextPoint.lat, nextPoint.lng, afterNextPoint.lat, afterNextPoint.lng)
+            : currentHeading;
+
+        const turnWindow = 0.25;
+        let heading = currentHeading;
+
+        if (vessel.progress < turnWindow && prevPoint) {
+            const t = 0.5 + (vessel.progress / turnWindow) * 0.5;
+            heading = interpolateAngle(prevHeading, currentHeading, t);
+        } else if (vessel.progress > (1 - turnWindow) && afterNextPoint) {
+            const t = ((vessel.progress - (1 - turnWindow)) / turnWindow) * 0.5;
+            heading = interpolateAngle(currentHeading, nextHeading, t);
+        }
+
+        if (vessel.ship) {
+            vessel.ship.setLatLngs(getShipShape(lat, lng, heading));
+            vessel.ship.bringToFront();
+            updateShipTooltip(vessel, lat, lng);
+        }
+
+        if (vessel.trackLine) {
+            const pastPoints = vessel.track
+                .slice(0, matchedIndex + 1)
+                .map(p => [p.lat, p.lng]);
+            pastPoints.push([lat, lng]);
+            vessel.trackLine.setLatLngs(pastPoints);
+        }
+    });
 }
-
 
 
 
