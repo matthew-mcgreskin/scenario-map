@@ -807,12 +807,14 @@ function advanceClock() {
 
 
 vesselLayer.on("add", async () => {
-    if (map.hasLayer(plannerLayer)) {
-        map.removeLayer(plannerLayer);
-        if (layerControl && typeof layerControl._update === "function") {
-            layerControl._update();
+    setTimeout(() => {
+        if (map.hasLayer(plannerLayer)) {
+            map.removeLayer(plannerLayer);
+            if (layerControl && typeof layerControl._update === "function") {
+                layerControl._update();
+            }
         }
-    }
+    }, 0);
 
     document.getElementById("replayControls").style.display = "flex";
 
@@ -825,6 +827,7 @@ vesselLayer.on("add", async () => {
         }
     }
 });
+
 
 
 vesselLayer.on("remove", () => {
@@ -865,16 +868,19 @@ function refreshPlannerTimes() {
 }
 
 plannerLayer.on("add", () => {
-    if (map.hasLayer(vesselLayer)) {
-        map.removeLayer(vesselLayer);
-        if (layerControl && typeof layerControl._update === "function") {
-            layerControl._update();
+    setTimeout(() => {
+        if (map.hasLayer(vesselLayer)) {
+            map.removeLayer(vesselLayer);
+            if (layerControl && typeof layerControl._update === "function") {
+                layerControl._update();
+            }
         }
-    }
+    }, 0);
 
     document.getElementById("plannerControls").style.display = "flex";
     map.getContainer().style.cursor = "crosshair";
 });
+
 
 
 
