@@ -1502,7 +1502,7 @@ const heading = getBearing(currentPoint.lat, currentPoint.lng, nextPoint.lat, ne
 ]);
 
 const trackLine = L.polyline([], {
-    color: vessel.colour || "#90EE90",
+    color: vessel.Colour || "#90EE90",
     weight: 2,
     dashArray: "5, 5",
     opacity: 0.8
@@ -1516,8 +1516,8 @@ const trackLine = L.polyline([], {
         heading
     ),
     {
-        color: vessel.colour,
-        fillColor: vessel.colour,
+        color: vessel.Colour,
+        fillColor: vessel.Colour,
         fillOpacity: 1,
         weight: 24,      // Expands the clickable hitbox radius around the hull
         opacity: 0       // Keeps the expanded border completely invisible
