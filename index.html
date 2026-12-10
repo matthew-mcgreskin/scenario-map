@@ -1583,8 +1583,7 @@ const trackLine = L.polyline([], {
 const initialLen = getSegmentVectorLengthDeg(currentPoint, nextPoint, 10);
 const initialVec = getHeadingVectorShape(currentPoint.lat, currentPoint.lng, heading, initialLen);
 
-const initialLen = getSegmentVectorLengthDeg(currentPoint, nextPoint, 10);
-const initialVec = getHeadingVectorShape(currentPoint.lat, currentPoint.lng, heading, initialLen);
+
 
 const vectorLine = L.polyline(initialVec.line, {
     color: "#000000",
