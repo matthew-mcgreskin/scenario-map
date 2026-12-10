@@ -848,7 +848,7 @@ vesselLayer.on("remove", () => {
 });
 
 // ==========================================
-// VOYAGE PLANNER LAYER (CONFIGURABLE INTERVALS)
+// VOYAGE PLANNER LAYER (PER-LEG INTERVALS)
 // ==========================================
 const plannerLayer = L.layerGroup();
 let plannerPoints = [];
@@ -883,16 +883,24 @@ function getPlannerStep() {
     return parseInt(document.getElementById("plannerStepMinutes").value, 10) || 15;
 }
 
+// Recalculates times using each point's saved stepFromPrev duration
 function refreshPlannerTimes() {
     const startVal = plannerStartSelect.value || "08:00";
-    const stepMins = getPlannerStep();
 
     plannerPoints.forEach((pt, idx) => {
-        pt.time = idx === 0 ? startVal : addMinutesToTime(plannerPoints[idx - 1].time, stepMins);
-        if (plannerMarkers[idx]) {
-            plannerMarkers[idx].setTooltipContent(`#${idx + 1} · ${pt.time}`);
+        if (idx === 0) {
+            pt.time = startVal;
+            if (plannerMarkers[idx]) {
+                plannerMarkers[idx].setTooltipContent(`#${idx + 1} · ${pt.time}`);
+            }
+        } else {
+            pt.time = addMinutesToTime(plannerPoints[idx - 1].time, pt.stepFromPrev);
+            if (plannerMarkers[idx]) {
+                plannerMarkers[idx].setTooltipContent(`#${idx + 1} · ${pt.time} (+${pt.stepFromPrev}m)`);
+            }
         }
     });
+
     plannerPolyline.setLatLngs(plannerPoints.map(p => [p.lat, p.lng]));
     document.getElementById("plannerCount").textContent = `${plannerPoints.length} pts`;
 }
@@ -916,7 +924,7 @@ plannerLayer.on("remove", () => {
     map.getContainer().style.cursor = "";
 });
 
-// Click map to add a waypoint using the selected Step interval
+// Click map to add a waypoint using the currently selected Step interval
 map.on("click", (e) => {
     if (!map.hasLayer(plannerLayer)) return;
 
@@ -928,10 +936,15 @@ map.on("click", (e) => {
     const point = {
         time: time,
         lat: Number(e.latlng.lat.toFixed(4)),
-        lng: Number(e.latlng.lng.toFixed(4))
+        lng: Number(e.latlng.lng.toFixed(4)),
+        stepFromPrev: idx === 0 ? 0 : stepMins // Saves the interval for this leg
     };
 
     plannerPoints.push(point);
+
+    const labelText = idx === 0
+        ? `#${idx + 1} · ${point.time}`
+        : `#${idx + 1} · ${point.time} (+${stepMins}m)`;
 
     const marker = L.circleMarker([point.lat, point.lng], {
         radius: 6,
@@ -940,7 +953,7 @@ map.on("click", (e) => {
         fillOpacity: 1,
         weight: 2
     })
-    .bindTooltip(`#${idx + 1} · ${point.time}`, {
+    .bindTooltip(labelText, {
         permanent: true,
         direction: "right",
         offset: L.point(8, 0),
@@ -953,9 +966,8 @@ map.on("click", (e) => {
     document.getElementById("plannerCount").textContent = `${plannerPoints.length} pts`;
 });
 
-// Recalculate all timestamps if Start Time or Step interval is changed
+// Only recalculate when Start Time changes (Step changes now apply only to new legs)
 plannerStartSelect.addEventListener("change", refreshPlannerTimes);
-document.getElementById("plannerStepMinutes").addEventListener("change", refreshPlannerTimes);
 
 // Undo last point
 document.getElementById("undoPlannerPoint").addEventListener("click", () => {
@@ -997,6 +1009,7 @@ document.getElementById("copyTrackData").addEventListener("click", (e) => {
         }, 2000);
     });
 });
+
 
 
 
