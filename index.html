@@ -832,7 +832,7 @@ vesselLayer.on("add", async () => {
     }, 0);
 
     document.getElementById("replayControls").style.display = "flex";
-
+    document.getElementById("filters").style.display = "none";
     if (!vesselsLoaded) {
         const ok = await loadVessels();
         if (ok) {
@@ -850,6 +850,7 @@ vesselLayer.on("remove", () => {
     const ppBtn = document.getElementById("playPauseReplay"); // <-- ADD THIS LINE
     if (ppBtn) ppBtn.textContent = "▶ Play";                  // <-- ADD THIS LINE
     document.getElementById("replayControls").style.display = "none";
+    document.getElementById("filters").style.display = "";
 });
 
 
