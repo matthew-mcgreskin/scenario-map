@@ -1580,36 +1580,58 @@ const trackLine = L.polyline([], {
     });
 }
 
-const initialLen = getSegmentVectorLengthDeg(currentPoint, nextPoint, 10);
-const initialVec = getHeadingVectorShape(currentPoint.lat, currentPoint.lng, heading, initialLen);
+        const initialLen = getSegmentVectorLengthDeg(currentPoint, nextPoint, 10);
+        const initialVec = getHeadingVectorShape(currentPoint.lat, currentPoint.lng, heading, initialLen);
 
+        // 1. White background halo (drawn first so it sits underneath)
+        const vectorLineHalo = L.polyline(initialVec.line, {
+            color: "#ffffff",
+            weight: 4,
+            opacity: 0.75,
+            lineCap: "round",
+            interactive: false
+        }).addTo(vesselLayer);
 
+        const vectorArrowHalo = L.polyline(initialVec.arrow, {
+            color: "#ffffff",
+            weight: 4,
+            opacity: 0.75,
+            lineCap: "round",
+            lineJoin: "round",
+            interactive: false
+        }).addTo(vesselLayer);
 
-const vectorLine = L.polyline(initialVec.line, {
-    color: "#000000",
-    weight: 2,
-    opacity: 0.95,
-    interactive: false
-}).addTo(vesselLayer);
+        // 2. Solid black foreground shaft and open '>' tip
+        const vectorLine = L.polyline(initialVec.line, {
+            color: "#000000",
+            weight: 2,
+            opacity: 0.95,
+            lineCap: "round",
+            interactive: false
+        }).addTo(vesselLayer);
 
-const vectorArrow = L.polygon(initialVec.arrow, {
-    color: "#000000",
-    weight: 2,
-    fill: false,
-    opacity: 0.95,
-    interactive: false
-}).addTo(vesselLayer);
+        const vectorArrow = L.polyline(initialVec.arrow, {
+            color: "#000000",
+            weight: 2,
+            opacity: 0.95,
+            lineCap: "round",
+            lineJoin: "round",
+            interactive: false
+        }).addTo(vesselLayer);
 
-activeVessels.push({
-    name: vessel.name,
-    ship: ship,
-    trackLine: trackLine,
-    vectorLine: vectorLine,
-    vectorArrow: vectorArrow,
-    track: vessel.track,
-    currentIndex: 0,
-    progress: 0
-});
+        activeVessels.push({
+            name: vessel.name,
+            ship: ship,
+            trackLine: trackLine,
+            vectorLineHalo: vectorLineHalo,
+            vectorArrowHalo: vectorArrowHalo,
+            vectorLine: vectorLine,
+            vectorArrow: vectorArrow,
+            track: vessel.track,
+            currentIndex: 0,
+            progress: 0
+        });
+
 
 
 
@@ -2309,17 +2331,20 @@ function getHeadingVectorShape(lat, lng, heading, lengthDeg) {
     const headHalfW = 0.00028;
 
     return {
+        // Shaft goes all the way to the chevron tip
         line: [
             project(bowOffset, 0),
-            project(tipDist - headLen, 0)
+            project(tipDist, 0)
         ],
+        // Open-ended '>' chevron: Starboard wing -> Tip -> Port wing
         arrow: [
-            project(tipDist, 0),
             project(tipDist - headLen, headHalfW),
+            project(tipDist, 0),
             project(tipDist - headLen, -headHalfW)
         ]
     };
 }
+
 
 // 3. Moves or hides the ship's arrow on the map
 function updateShipVector(vessel, lat, lng, heading, lengthDeg, isVisible) {
@@ -2328,12 +2353,16 @@ function updateShipVector(vessel, lat, lng, heading, lengthDeg, isVisible) {
     if (!isVisible || !lengthDeg || lengthDeg < 0.0002) {
         vessel.vectorLine.setLatLngs([]);
         vessel.vectorArrow.setLatLngs([]);
+        if (vessel.vectorLineHalo) vessel.vectorLineHalo.setLatLngs([]);
+        if (vessel.vectorArrowHalo) vessel.vectorArrowHalo.setLatLngs([]);
         return;
     }
 
     const vec = getHeadingVectorShape(lat, lng, heading, lengthDeg);
     vessel.vectorLine.setLatLngs(vec.line);
     vessel.vectorArrow.setLatLngs(vec.arrow);
+    if (vessel.vectorLineHalo) vessel.vectorLineHalo.setLatLngs(vec.line);
+    if (vessel.vectorArrowHalo) vessel.vectorArrowHalo.setLatLngs(vec.arrow);
 }
 
 
