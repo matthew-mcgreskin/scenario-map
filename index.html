@@ -1583,19 +1583,21 @@ const trackLine = L.polyline([], {
 const initialLen = getSegmentVectorLengthDeg(currentPoint, nextPoint, 10);
 const initialVec = getHeadingVectorShape(currentPoint.lat, currentPoint.lng, heading, initialLen);
 
+const initialLen = getSegmentVectorLengthDeg(currentPoint, nextPoint, 10);
+const initialVec = getHeadingVectorShape(currentPoint.lat, currentPoint.lng, heading, initialLen);
+
 const vectorLine = L.polyline(initialVec.line, {
-    color: vessel.Colour || "#90EE90",
+    color: "#000000",
     weight: 2,
-    dashArray: "5, 5",
-    opacity: 0.9,
+    opacity: 0.95,
     interactive: false
 }).addTo(vesselLayer);
 
 const vectorArrow = L.polygon(initialVec.arrow, {
-    color: vessel.Colour || "#90EE90",
-    fillColor: vessel.Colour || "#90EE90",
-    fillOpacity: 1,
-    weight: 1,
+    color: "#000000",
+    weight: 2,
+    fill: false,
+    opacity: 0.95,
     interactive: false
 }).addTo(vesselLayer);
 
