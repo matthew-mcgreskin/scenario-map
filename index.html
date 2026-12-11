@@ -1587,67 +1587,58 @@ document.getElementById("simClock").textContent =
     simulationTime;
 
 
-        vessels.forEach(vessel => {
+                vessels.forEach(vessel => {
+            const currentPoint = vessel.track[0];
+            const nextPoint = vessel.track[1] || vessel.track[0];
+            const heading = getBearing(currentPoint.lat, currentPoint.lng, nextPoint.lat, nextPoint.lng);
 
-      const currentPoint =
-    vessel.track[0];
+            // Read Length & Beam from Power Automate JSON (with safe defaults)
+            const vesselLength = Number(vessel.Length ?? vessel.length) || 111;
+            const vesselBeam = Number(vessel.Beam ?? vessel.beam) || 20;
 
-const nextPoint =
-    vessel.track[1] || vessel.track[0];
+            const trackLine = L.polyline([], {
+                color: vessel.Colour || "#90EE90",
+                weight: 2,
+                dashArray: "5, 5",
+                opacity: 0.8
+            }).addTo(vesselLayer);
 
-const heading = getBearing(currentPoint.lat, currentPoint.lng, nextPoint.lat, nextPoint.lng);
+            const ship = L.polygon(
+                getShipShape(
+                    currentPoint.lat,
+                    currentPoint.lng,
+                    heading,
+                    vesselLength,
+                    vesselBeam
+                ),
+                {
+                    color: vessel.Colour,
+                    fillColor: vessel.Colour,
+                    fillOpacity: 1,
+                    weight: 24,
+                    opacity: 0
+                }
+            )
+            .bindPopup(`
+                <b>${vessel.name.trim()}</b><br>
+                IMO: ${vessel.imo}<br>
+                Size: ${vesselLength}m × ${vesselBeam}m
+            `)
+            .addTo(vesselLayer);
 
-	
+            if (showShipNames) {
+                ship.bindTooltip(vessel.name.trim(), { 
+                    permanent: true, 
+                    direction: "right", 
+                    offset: L.point(10, 0),
+                    className: "pin-label" 
+                });
+                ship.openTooltip([currentPoint.lat, currentPoint.lng]);
+            }
 
+            const initialLen = getSegmentVectorLengthDeg(currentPoint, nextPoint, 10);
+            const initialVec = getHeadingVectorShape(currentPoint.lat, currentPoint.lng, heading, initialLen, vesselLength);
 
-
-
-	const trackPoints = vessel.track.map(point => [
-    point.lat,
-    point.lng
-]);
-
-const trackLine = L.polyline([], {
-    color: vessel.Colour || "#90EE90",
-    weight: 2,
-    dashArray: "5, 5",
-    opacity: 0.8
-}).addTo(vesselLayer);
-
-
-       const ship = L.polygon(
-    getShipShape(
-        currentPoint.lat,
-        currentPoint.lng,
-        heading
-    ),
-    {
-        color: vessel.Colour,
-        fillColor: vessel.Colour,
-        fillOpacity: 1,
-        weight: 24,      // Expands the clickable hitbox radius around the hull
-        opacity: 0       // Keeps the expanded border completely invisible
-    }
-)
-.bindPopup(`
-    <b>${vessel.name}</b><br>
-    IMO: ${vessel.imo}
-`)
-.addTo(vesselLayer);
-
-  if (showShipNames) {
-    ship.bindTooltip(vessel.name, { 
-        permanent: true, 
-        direction: "right", 
-        offset: L.point(10, 0),
-        className: "pin-label" 
-    });
-    ship.openTooltip([currentPoint.lat, currentPoint.lng]);
-}
-
-
-        const initialLen = getSegmentVectorLengthDeg(currentPoint, nextPoint, 10);
-        const initialVec = getHeadingVectorShape(currentPoint.lat, currentPoint.lng, heading, initialLen);
 
         // 1. White background halo (drawn first so it sits underneath)
         const vectorLineHalo = L.polyline(initialVec.line, {
@@ -1685,18 +1676,21 @@ const trackLine = L.polyline([], {
             interactive: false
         }).addTo(vesselLayer);
 
-        activeVessels.push({
-            name: vessel.name,
-            ship: ship,
-            trackLine: trackLine,
-            vectorLineHalo: vectorLineHalo,
-            vectorArrowHalo: vectorArrowHalo,
-            vectorLine: vectorLine,
-            vectorArrow: vectorArrow,
-            track: vessel.track,
-            currentIndex: 0,
-            progress: 0
-        });
+                    activeVessels.push({
+                name: vessel.name.trim(),
+                length: vesselLength,
+                beam: vesselBeam,
+                ship: ship,
+                trackLine: trackLine,
+                vectorLineHalo: vectorLineHalo,
+                vectorArrowHalo: vectorArrowHalo,
+                vectorLine: vectorLine,
+                vectorArrow: vectorArrow,
+                track: vessel.track,
+                currentIndex: 0,
+                progress: 0
+            });
+
 
 
 
@@ -1767,7 +1761,7 @@ function advanceSimulation(forceUpdate = false) {
             const heading = getBearing(firstPoint.lat, firstPoint.lng, nextPoint.lat, nextPoint.lng);
 
             if (vessel.ship) {
-                vessel.ship.setLatLngs(getShipShape(firstPoint.lat, firstPoint.lng, heading));
+                vessel.ship.setLatLngs(getShipShape(firstPoint.lat, firstPoint.lng, heading, vessel.length, vessel.beam));
                 updateShipTooltip(vessel, firstPoint.lat, firstPoint.lng);
 
 		const lenA = getSegmentVectorLengthDeg(firstPoint, nextPoint, 10);
@@ -1785,7 +1779,8 @@ updateShipVector(vessel, firstPoint.lat, firstPoint.lng, heading, lenA, isVisibl
             const heading = getBearing(prevPoint.lat, prevPoint.lng, lastPoint.lat, lastPoint.lng);
 
             if (vessel.ship) {
-                vessel.ship.setLatLngs(getShipShape(lastPoint.lat, lastPoint.lng, heading));
+                vessel.ship.setLatLngs(getShipShape(lastPoint.lat, lastPoint.lng, heading, vessel.length, vessel.beam));
+
                 vessel.ship.bringToFront();
                 updateShipTooltip(vessel, lastPoint.lat, lastPoint.lng);
 
@@ -1849,7 +1844,8 @@ updateShipVector(vessel, firstPoint.lat, firstPoint.lng, heading, lenA, isVisibl
         }
 
         if (vessel.ship) {
-            vessel.ship.setLatLngs(getShipShape(lat, lng, heading));
+            vessel.ship.setLatLngs(getShipShape(lat, lng, heading, vessel.length, vessel.beam));
+
             vessel.ship.bringToFront();
             updateShipTooltip(vessel, lat, lng);
 
@@ -2341,18 +2337,28 @@ function getBearing(lat1, lng1, lat2, lng2) {
     return Math.atan2(dLng, dLat) * 180 / Math.PI;
 }
 
-function getShipShape(lat, lng, heading) {
+function getShipShape(lat, lng, heading, lengthMeters = 111, beamMeters = 20) {
+    const len = Number(lengthMeters) || 111;
+    const beam = Number(beamMeters) || 20;
+
     const angle = heading * Math.PI / 180;
     const latScale = Math.cos(lat * Math.PI / 180);
 
-    return shipHullTemplate.map(([dLat, dLng]) => {
-        const rotatedLat =
-            dLat * Math.cos(angle) -
-            dLng * Math.sin(angle);
+    // 1 degree of latitude ≈ 111,111 meters
+    const halfLenDeg = (len / 2) / 111111;
+    const halfBeamDeg = (beam / 2) / 111111;
 
-        const rotatedLng =
-            dLat * Math.sin(angle) +
-            dLng * Math.cos(angle);
+    const dynamicHull = [
+        [ halfLenDeg,        0],            // Bow tip
+        [ halfLenDeg * 0.5,  halfBeamDeg],  // Starboard shoulder
+        [-halfLenDeg,        halfBeamDeg],  // Starboard stern
+        [-halfLenDeg,       -halfBeamDeg],  // Port stern
+        [ halfLenDeg * 0.5, -halfBeamDeg]   // Port shoulder
+    ];
+
+    return dynamicHull.map(([dLat, dLng]) => {
+        const rotatedLat = dLat * Math.cos(angle) - dLng * Math.sin(angle);
+        const rotatedLng = dLat * Math.sin(angle) + dLng * Math.cos(angle);
 
         return [
             lat + rotatedLat,
@@ -2360,7 +2366,6 @@ function getShipShape(lat, lng, heading) {
         ];
     });
 }
-
 
 // 1. Calculates how long the arrow should be based on ship speed (10-minute look-ahead)
 function getSegmentVectorLengthDeg(p1, p2, lookAheadMinutes = 10) {
@@ -2376,12 +2381,13 @@ function getSegmentVectorLengthDeg(p1, p2, lookAheadMinutes = 10) {
     return (segmentDeg / dtMins) * lookAheadMinutes;
 }
 
-// 2. Builds the coordinates for the dashed shaft and triangular arrowhead
-function getHeadingVectorShape(lat, lng, heading, lengthDeg) {
+// 2. Builds the coordinates for the dashed shaft and triangular arrowhead starting at the ship's bow
+function getHeadingVectorShape(lat, lng, heading, lengthDeg, lengthMeters = 111) {
     if (!lengthDeg || lengthDeg < 0.0002) {
         return { line: [], arrow: [] };
     }
 
+    const len = Number(lengthMeters) || 111;
     const angle = heading * Math.PI / 180;
     const latScale = Math.cos(lat * Math.PI / 180);
 
@@ -2391,18 +2397,16 @@ function getHeadingVectorShape(lat, lng, heading, lengthDeg) {
         return [lat + rotatedLat, lng + (rotatedLng / latScale)];
     }
 
-    const bowOffset = 0.00045;
+    const bowOffset = (len / 2) / 111111;
     const tipDist = bowOffset + lengthDeg;
     const headLen = Math.min(0.0006, lengthDeg * 0.45);
     const headHalfW = 0.00028;
 
     return {
-        // Shaft goes all the way to the chevron tip
         line: [
             project(bowOffset, 0),
             project(tipDist, 0)
         ],
-        // Open-ended '>' chevron: Starboard wing -> Tip -> Port wing
         arrow: [
             project(tipDist - headLen, headHalfW),
             project(tipDist, 0),
@@ -2410,7 +2414,6 @@ function getHeadingVectorShape(lat, lng, heading, lengthDeg) {
         ]
     };
 }
-
 
 // 3. Moves or hides the ship's arrow on the map
 function updateShipVector(vessel, lat, lng, heading, lengthDeg, isVisible) {
@@ -2424,7 +2427,7 @@ function updateShipVector(vessel, lat, lng, heading, lengthDeg, isVisible) {
         return;
     }
 
-    const vec = getHeadingVectorShape(lat, lng, heading, lengthDeg);
+    const vec = getHeadingVectorShape(lat, lng, heading, lengthDeg, vessel.length);
     vessel.vectorLine.setLatLngs(vec.line);
     vessel.vectorArrow.setLatLngs(vec.arrow);
     if (vessel.vectorLineHalo) vessel.vectorLineHalo.setLatLngs(vec.line);
@@ -2570,13 +2573,16 @@ document.getElementById("resetReplay").addEventListener("click", () => {
         const nextPoint = vessel.track[1] || startPoint;
         const initialHeading = getBearing(startPoint.lat, startPoint.lng, nextPoint.lat, nextPoint.lng);
 
-        vessel.ship.setLatLngs(
-            getShipShape(
-                startPoint.lat,
-                startPoint.lng,
-                initialHeading
-            )
-        );
+       vessel.ship.setLatLngs(
+    getShipShape(
+        startPoint.lat,
+        startPoint.lng,
+        initialHeading,
+        vessel.length,
+        vessel.beam
+    )
+);
+
         updateShipTooltip(vessel, startPoint.lat, startPoint.lng);
 	const initLen = getSegmentVectorLengthDeg(startPoint, nextPoint, 10);
 updateShipVector(vessel, startPoint.lat, startPoint.lng, initialHeading, initLen, true);
