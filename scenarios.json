@@ -1,0 +1,10 @@
+[
+  {
+    "name": "Exercise 1 · Default",
+    "file": "./ais_exercise.json"
+  },
+  {
+    "name": "Exercise 2 · Tanker Inbound",
+    "file": "./ais_exercise_2.json"
+  }
+]
