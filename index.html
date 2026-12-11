@@ -833,13 +833,16 @@ vesselLayer.on("add", async () => {
 
     document.getElementById("replayControls").style.display = "flex";
     document.getElementById("filters").style.display = "none";
-    if (!vesselsLoaded) {
-        const ok = await loadVessels();
-        if (ok) {
-            vesselsLoaded = true;
-            advanceSimulation(true);
-            isInitialized = false;
-        }
+
+    // Clear old vessels so toggling the layer always fetches the latest JSON
+    vesselLayer.clearLayers();
+    activeVessels.length = 0;
+
+    const ok = await loadVessels();
+    if (ok) {
+        vesselsLoaded = true;
+        advanceSimulation(true);
+        isInitialized = false;
     }
 });
 
@@ -1462,12 +1465,12 @@ async function loadNtms() {
 
 
 async function loadVessels() {
+async function loadVessels() {
     try {
-        const response = await fetch(AIS_FEED_URL);
+        const response = await fetch(`${AIS_FEED_URL}?t=${Date.now()}`, {
+            cache: "no-store"
+        });
 
-        if (!response.ok) {
-            throw new Error(`HTTP ${response.status}`);
-        }
 
         const vessels = await response.json();
 	let earliestTime = vessels[0].track[0].time;	
