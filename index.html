@@ -652,6 +652,7 @@
 
 
 <div id="replayControls" style="display:none;">
+    <select id="scenarioSelect" aria-label="Select AIS scenario" style="background:#1c324a; border:1px solid rgba(255,255,255,0.2); color:#f5ae05; font-weight:600; border-radius:6px; padding:5px 8px; font-family:'IBM Plex Sans', sans-serif; font-size:12px; cursor:pointer;"></select>
     <button id="playPauseReplay">▶ Play</button>
     <button id="resetReplay">⏹ Reset</button>
       <select id="replaySpeedSelect" aria-label="Replay speed" style="background:#1c324a; border:1px solid rgba(255,255,255,0.2); color:#fff; border-radius:6px; padding:5px 8px; font-family:'IBM Plex Mono', monospace; font-size:12px; cursor:pointer;">
@@ -766,6 +767,7 @@ let simulationEndTime = "00:00";
 let simulationStartTime = "00:00";
 let replaySpeed = 1;
 let smoothClockMinutes = 0; // Tracks the continuous float time for rendering
+let isInitialized = false;
 
 function timeToMinutes(timeString) {
 
@@ -821,6 +823,59 @@ function advanceClock() {
 
 
 
+async function loadScenarioManifest() {
+    const select = document.getElementById("scenarioSelect");
+    if (!select) return AIS_FEED_URL;
+
+    const previousChoice = select.value;
+
+    try {
+        const res = await fetch(`${SCENARIOS_MANIFEST_URL}?t=${Date.now()}`, {
+            cache: "no-store"
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+        const scenarios = await res.json();
+        select.innerHTML = "";
+
+        scenarios.forEach(sc => {
+            const opt = document.createElement("option");
+            opt.value = sc.file;
+            opt.textContent = sc.name;
+            select.appendChild(opt);
+        });
+
+        // Keep the user's current selection if it still exists in the manifest
+        if (previousChoice && scenarios.some(s => s.file === previousChoice)) {
+            select.value = previousChoice;
+        }
+
+        return select.value || AIS_FEED_URL;
+    } catch (err) {
+        console.warn("Manifest not found, falling back to default AIS file", err);
+        select.innerHTML = `<option value="${AIS_FEED_URL}">Default Exercise</option>`;
+        return AIS_FEED_URL;
+    }
+}
+
+async function switchScenario(feedUrl) {
+    // 1. Stop playback & reset play button
+    simulationRunning = false;
+    const ppBtn = document.getElementById("playPauseReplay");
+    if (ppBtn) ppBtn.textContent = "▶ Play";
+
+    // 2. Wipe existing vessels, tracks, and vectors
+    vesselLayer.clearLayers();
+    activeVessels.length = 0;
+
+    // 3. Load the chosen AIS file
+    const ok = await loadVessels(feedUrl);
+    if (ok) {
+        vesselsLoaded = true;
+        advanceSimulation(true);
+    }
+}
+
 vesselLayer.on("add", async () => {
     setTimeout(() => {
         if (map.hasLayer(plannerLayer)) {
@@ -834,17 +889,10 @@ vesselLayer.on("add", async () => {
     document.getElementById("replayControls").style.display = "flex";
     document.getElementById("filters").style.display = "none";
 
-    // Clear old vessels so toggling the layer always fetches the latest JSON
-    vesselLayer.clearLayers();
-    activeVessels.length = 0;
-
-    const ok = await loadVessels();
-    if (ok) {
-        vesselsLoaded = true;
-        advanceSimulation(true);
-        isInitialized = false;
-    }
+    const activeFile = await loadScenarioManifest();
+    await switchScenario(activeFile);
 });
+
 
 
 
@@ -1411,6 +1459,7 @@ const EVENTS_FEED_URL = "./events.json";
 const CLUBS_FEED_URL = "./clubs.json";
 const PORTS_FEED_URL = "./ports.json";
 const AIS_FEED_URL = "./ais_exercise.json";
+const SCENARIOS_MANIFEST_URL = "./scenarios.json";
 
 async function loadNtms() {
   try {
@@ -1464,11 +1513,12 @@ async function loadNtms() {
 
 
 
-async function loadVessels() {
+async function loadVessels(feedUrl = AIS_FEED_URL) {
     try {
-        const response = await fetch(`${AIS_FEED_URL}?t=${Date.now()}`, {
+        const response = await fetch(`${feedUrl}?t=${Date.now()}`, {
             cache: "no-store"
         });
+
 
 
         const vessels = await response.json();
@@ -2406,7 +2456,7 @@ let lastFrameTimestamp = null;
 
 
 
-let isInitialized = false;
+
 let isScrubbing = false;
 
 
@@ -2559,6 +2609,12 @@ if (speedSelectEl) {
     speedSelectEl.addEventListener("change", applySelectedSpeed);
 }
 
+const scenarioSelectEl = document.getElementById("scenarioSelect");
+if (scenarioSelectEl) {
+    scenarioSelectEl.addEventListener("change", async (e) => {
+        await switchScenario(e.target.value);
+    });
+}
 
 
 document.getElementById("toggleShipNames").addEventListener("click", (e) => {
