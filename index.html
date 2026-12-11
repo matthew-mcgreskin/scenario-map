@@ -861,6 +861,7 @@ async function loadScenarioManifest() {
 async function switchScenario(feedUrl) {
     // 1. Stop playback & reset play button
     simulationRunning = false;
+    isInitialized = false;
     const ppBtn = document.getElementById("playPauseReplay");
     if (ppBtn) ppBtn.textContent = "▶ Play";
 
@@ -875,6 +876,7 @@ async function switchScenario(feedUrl) {
         advanceSimulation(true);
     }
 }
+
 
 vesselLayer.on("add", async () => {
     setTimeout(() => {
@@ -1514,10 +1516,13 @@ async function loadNtms() {
 
 
 async function loadVessels(feedUrl = AIS_FEED_URL) {
-    try {
+      try {
         const response = await fetch(`${feedUrl}?t=${Date.now()}`, {
             cache: "no-store"
         });
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+        }
 
 
 
