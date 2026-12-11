@@ -660,6 +660,7 @@
         <option value="2">2 m/s</option>
         <option value="4">4 m/s</option>
     </select>
+    <button id="toggleShipNames" style="background-color: #f5ae05; color: #0d1b26; font-weight: bold;">Names</button>
     <button id="toggleShipNames">Names</button>
     <input type="range" id="timeSlider" min="0" max="100" step="0.1" value="0" />
     <span id="simClock">00:00</span>
@@ -756,7 +757,7 @@ const map = L.map("map", {
 const vesselLayer = L.layerGroup();
 const activeVessels = [];
 let vesselsLoaded = false;
-let showShipNames = false;
+let showShipNames = true;
 
 
 
@@ -1585,7 +1586,9 @@ const trackLine = L.polyline([], {
         offset: L.point(10, 0),
         className: "pin-label" 
     });
+    ship.openTooltip([currentPoint.lat, currentPoint.lng]);
 }
+
 
         const initialLen = getSegmentVectorLengthDeg(currentPoint, nextPoint, 10);
         const initialVec = getHeadingVectorShape(currentPoint.lat, currentPoint.lng, heading, initialLen);
@@ -1698,7 +1701,7 @@ function advanceSimulation(forceUpdate = false) {
         }
         const tooltipEl = vessel.ship.getTooltip()?.getElement();
         if (tooltipEl) {
-            tooltipEl.style.display = isVisible ? "" : "none";
+            tooltipEl.style.display = showShipNames ? "" : "none";
         }
 
         // CASE A: Not started yet
