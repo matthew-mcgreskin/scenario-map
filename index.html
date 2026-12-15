@@ -828,6 +828,7 @@ async function loadScenarioManifest() {
     if (!select) return AIS_FEED_URL;
 
     const previousChoice = select.value;
+    console.log(`[Manifest Loader] Requesting: ${SCENARIOS_MANIFEST_URL}`);
 
     try {
         const res = await fetch(`${SCENARIOS_MANIFEST_URL}?t=${Date.now()}`, {
@@ -836,6 +837,7 @@ async function loadScenarioManifest() {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
         const scenarios = await res.json();
+        console.log(`[Manifest Loader] Loaded ${scenarios.length} scenarios:`, scenarios);
         select.innerHTML = "";
 
         scenarios.forEach(sc => {
@@ -850,9 +852,11 @@ async function loadScenarioManifest() {
             select.value = previousChoice;
         }
 
-        return select.value || AIS_FEED_URL;
+        const chosenFile = select.value || AIS_FEED_URL;
+        console.log(`[Manifest Loader] Selected scenario file: ${chosenFile}`);
+        return chosenFile;
     } catch (err) {
-        console.warn("Manifest not found, falling back to default AIS file", err);
+        console.warn("[Manifest Loader] Manifest not found, falling back to default AIS file", err);
         select.innerHTML = `<option value="${AIS_FEED_URL}">Default Exercise</option>`;
         return AIS_FEED_URL;
     }
@@ -1516,7 +1520,8 @@ async function loadNtms() {
 
 
 async function loadVessels(feedUrl = AIS_FEED_URL) {
-      try {
+    console.log(`[AIS Loader] Requesting file: ${feedUrl}`);
+    try {
         const response = await fetch(`${feedUrl}?t=${Date.now()}`, {
             cache: "no-store"
         });
@@ -1524,34 +1529,30 @@ async function loadVessels(feedUrl = AIS_FEED_URL) {
             throw new Error(`HTTP ${response.status}`);
         }
 
-
-
         const vessels = await response.json();
-	let earliestTime = vessels[0].track[0].time;	
-	let latestTime = vessels[0].track[0].time;
-
-	vessels.forEach(vessel => {
-
-    vessel.track.forEach(point => {
-
-        if (
-            timeToMinutes(point.time) <
-            timeToMinutes(earliestTime)
-        ) {
-            earliestTime = point.time;
+	        if (!Array.isArray(vessels) || vessels.length === 0 || !vessels[0].track?.length) {
+            throw new Error("File loaded, but vessel or track array is empty.");
         }
 
-	if (
-    timeToMinutes(point.time) >
-    timeToMinutes(latestTime)
-) {
-    latestTime = point.time;
-}
+	
+        console.log(`[AIS Loader] Loaded ${feedUrl} (${vessels.length} vessels)`);
 
+        let earliestTime = vessels[0].track[0].time;	
+        let latestTime = vessels[0].track[0].time;
 
-    });
+        vessels.forEach(vessel => {
+            vessel.track.forEach(point => {
+                if (timeToMinutes(point.time) < timeToMinutes(earliestTime)) {
+                    earliestTime = point.time;
+                }
+                if (timeToMinutes(point.time) > timeToMinutes(latestTime)) {
+                    latestTime = point.time;
+                }
+            });
+        });
 
-});
+        console.log(`[AIS Loader] Time range for ${feedUrl}: ${earliestTime} to ${latestTime}`);
+
 
 
 simulationStartTime = earliestTime;
