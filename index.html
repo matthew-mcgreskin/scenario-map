@@ -656,8 +656,8 @@
     <button id="playPauseReplay">▶ Play</button>
     <button id="resetReplay">⏹ Reset</button>
       <select id="replaySpeedSelect" aria-label="Replay speed" style="background:#1c324a; border:1px solid rgba(255,255,255,0.2); color:#fff; border-radius:6px; padding:5px 8px; font-family:'IBM Plex Mono', monospace; font-size:12px; cursor:pointer;">
-        <option value="realtime">Real time</option>
-        <option value="1" selected>1 m/s</option>
+        <option value="realtime" selected>Real time</option>
+        <option value="1">1 m/s</option>
         <option value="2">2 m/s</option>
         <option value="4">4 m/s</option>
     </select>
@@ -765,7 +765,7 @@ let simulationRunning = false;
 let simulationTime = "00:00";
 let simulationEndTime = "00:00";
 let simulationStartTime = "00:00";
-let replaySpeed = 1;
+let replaySpeed = 1 / 60;
 let smoothClockMinutes = 0; // Tracks the continuous float time for rendering
 let isInitialized = false;
 
@@ -2598,7 +2598,7 @@ updateShipVector(vessel, startPoint.lat, startPoint.lng, initialHeading, initLen
         clockEl.textContent = simulationTime;
     }
 
-    if (speedSelectEl) speedSelectEl.value = "1";
+    if (speedSelectEl) speedSelectEl.value = "realtime";
     applySelectedSpeed();
 
     const slider = document.getElementById("timeSlider");
