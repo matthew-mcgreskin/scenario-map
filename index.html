@@ -1605,27 +1605,32 @@ document.getElementById("simClock").textContent =
             }).addTo(vesselLayer);
 
             const ship = L.polygon(
-                getShipShape(
-                    currentPoint.lat,
-                    currentPoint.lng,
-                    heading,
-                    vesselLength,
-                    vesselBeam
-                ),
-                {
-                    color: vessel.Colour,
-                    fillColor: vessel.Colour,
-                    fillOpacity: 1,
-                    weight: 24,
-                    opacity: 0
-                }
-            )
-            .bindPopup(`
-                <b>${vessel.name.trim()}</b><br>
-                IMO: ${vessel.imo}<br>
-                Size: ${vesselLength}m × ${vesselBeam}m
-            `)
-            .addTo(vesselLayer);
+    getShipShape(
+        currentPoint.lat,
+        currentPoint.lng,
+        heading,
+        vesselLength,
+        vesselBeam
+    ),
+    {
+        color: vessel.Colour,
+        fillColor: vessel.Colour,
+        fillOpacity: 1,
+        weight: 24,
+        opacity: 0
+    }
+)
+.bindPopup(`
+    <b>${vessel.name.trim()}</b><br>
+    IMO: ${vessel.imo}<br>
+    Size: ${vesselLength}m × ${vesselBeam}m
+`)
+.on("mousedown", function (e) {
+    L.DomEvent.stopPropagation(e);
+    this.openPopup(e.latlng);
+})
+.addTo(vesselLayer);
+
 
             if (showShipNames) {
                 ship.bindTooltip(vessel.name.trim(), { 
@@ -1728,6 +1733,14 @@ function updateShipTooltip(vessel, lat, lng) {
         tooltip.setLatLng([lat, lng]);
     }
 }
+
+function updateShipPopup(vessel, lat, lng) {
+    if (!vessel || !vessel.ship) return;
+    if (vessel.ship.isPopupOpen()) {
+        vessel.ship.getPopup().setLatLng([lat, lng]);
+    }
+}
+
 
 
 function advanceSimulation(forceUpdate = false) {
@@ -1844,16 +1857,22 @@ updateShipVector(vessel, firstPoint.lat, firstPoint.lng, heading, lenA, isVisibl
             heading = interpolateAngle(currentHeading, nextHeading, t);
         }
 
-        if (vessel.ship) {
+                if (vessel.ship) {
+            const wasPopupOpen = vessel.ship.isPopupOpen();
+
             vessel.ship.setLatLngs(getShipShape(lat, lng, heading, vessel.length, vessel.beam));
 
             vessel.ship.bringToFront();
             updateShipTooltip(vessel, lat, lng);
 
-	const lenC = getSegmentVectorLengthDeg(currentPoint, nextPoint, 10);
-updateShipVector(vessel, lat, lng, heading, lenC, isVisible);
+            if (wasPopupOpen) {
+                vessel.ship.openPopup([lat, lng]);
+            }
 
+            const lenC = getSegmentVectorLengthDeg(currentPoint, nextPoint, 10);
+            updateShipVector(vessel, lat, lng, heading, lenC, isVisible);
         }
+
 
         if (vessel.trackLine) {
             const pastPoints = vessel.track
