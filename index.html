@@ -1624,12 +1624,13 @@ document.getElementById("simClock").textContent =
     <b>${vessel.name.trim()}</b><br>
     IMO: ${vessel.imo}<br>
     Size: ${vesselLength}m × ${vesselBeam}m
-`)
+`, { autoPan: false })
 .on("mousedown", function (e) {
     L.DomEvent.stopPropagation(e);
     this.openPopup(e.latlng);
 })
 .addTo(vesselLayer);
+
 
 
             if (showShipNames) {
