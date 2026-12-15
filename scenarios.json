@@ -6,5 +6,9 @@
   {
     "name": "Exercise 2 · Hopetoun",
     "file": "./ais_exercise_2.json"
+  },
+  {
+    "name": "Corringham",
+    "File": "./ais_exercise_3.json"
   }
 ]
