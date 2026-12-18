@@ -667,13 +667,14 @@
 
 
 
- <select id="commandSpeedKnots" title="Speed for new destinations" style="background:#1c324a; border:1px solid rgba(255,255,255,0.2); color:#9ee7dc; border-radius:6px; padding:5px 8px; font-family:'IBM Plex Mono', monospace; font-size:12px; cursor:pointer;">
-        <option value="6">6 kn</option>
-        <option value="10" selected>10 kn</option>
-        <option value="14">14 kn</option>
-        <option value="18">18 kn</option>
+    <select id="arrivalModeSelect" title="How to set arrival time" style="background:#1c324a; border:1px solid rgba(255,255,255,0.2); color:#9ee7dc; border-radius:6px; padding:5px 8px; font-family:'IBM Plex Sans', sans-serif; font-size:12px; cursor:pointer;">
+        <option value="duration" selected>In (mins)</option>
+        <option value="clock">At (HH:MM)</option>
     </select>
+    <input id="arrivalDurationInput" type="number" min="1" max="1440" value="15" title="Travel duration in minutes" style="width:62px; background:#1c324a; border:1px solid rgba(255,255,255,0.2); color:#fff; border-radius:6px; padding:5px 6px; font-family:'IBM Plex Mono', monospace; font-size:12px;" />
+    <input id="arrivalTimeInput" type="time" title="Exact arrival time (HH:MM)" style="display:none; background:#1c324a; border:1px solid rgba(255,255,255,0.2); color:#fff; border-radius:6px; padding:4px 6px; font-family:'IBM Plex Mono', monospace; font-size:12px;" />
     <span id="vesselCommandHint" style="font-size:12px; color:#f5ae05; font-weight:600; padding-left:4px;">Click a ship to route</span>
+
 </div>
 
 
@@ -785,6 +786,14 @@ function selectVesselForRouting(vesselObj) {
     const hintEl = document.getElementById("vesselCommandHint");
 
     if (selectedVessel) {
+
+
+	// Pre-fill the exact clock input to current simulation time + 15 mins
+        const baseMins = Math.max(smoothClockMinutes, timeToMinutes(selectedVessel.track[0].time));
+        const timeInput = document.getElementById("arrivalTimeInput");
+        if (timeInput) timeInput.value = minutesToTimeString(baseMins + 15);
+
+
         // Highlight selected ship with a gold outline
         selectedVessel.ship.setStyle({
             color: "#f5ae05",
@@ -817,6 +826,12 @@ function minutesToTimeString(totalMinutes) {
 }
 
 
+
+document.getElementById("arrivalModeSelect")?.addEventListener("change", (e) => {
+    const isClock = e.target.value === "clock";
+    document.getElementById("arrivalDurationInput").style.display = isClock ? "none" : "inline-block";
+    document.getElementById("arrivalTimeInput").style.display = isClock ? "inline-block" : "none";
+});
 
 
 
@@ -2858,12 +2873,28 @@ map.on("click", function (e) {
         const pastTrack = selectedVessel.track.filter(p => timeToMinutes(p.time) < currentMins);
         pastTrack.push({ time: currentTimeStr, lat: currentLat, lng: currentLng });
 
-        // 3. Calculate arrival time based on distance and selected knots
-        const speedKnots = parseFloat(document.getElementById("commandSpeedKnots")?.value) || 10;
-        const distNM = getDistanceNM(currentLat, currentLng, destLat, destLng);
-        const travelMinutes = Math.max(1, Math.round((distNM / speedKnots) * 60));
-        const arrivalMins = currentMins + travelMinutes;
+        // 3. Determine arrival time from user input ("In mins" or "At HH:MM")
+        const mode = document.getElementById("arrivalModeSelect")?.value || "duration";
+        let arrivalMins;
+
+        if (mode === "clock") {
+            const chosenTime = document.getElementById("arrivalTimeInput")?.value;
+            arrivalMins = chosenTime ? timeToMinutes(chosenTime) : currentMins + 15;
+            // If chosen time is earlier than current clock (e.g., past midnight), add 24h or enforce +1 min
+            if (arrivalMins <= currentMins) {
+                arrivalMins = (arrivalMins + 1440 > currentMins && (arrivalMins + 1440 - currentMins) < 720)
+                    ? arrivalMins + 1440
+                    : currentMins + 1;
+            }
+        } else {
+            const minsToAdd = Math.max(1, parseInt(document.getElementById("arrivalDurationInput")?.value, 10) || 15);
+            arrivalMins = currentMins + minsToAdd;
+        }
+
+        const travelMinutes = arrivalMins - currentMins;
         const arrivalTimeStr = minutesToTimeString(arrivalMins);
+        const distNM = getDistanceNM(currentLat, currentLng, destLat, destLng);
+        const impliedKnots = (distNM / (travelMinutes / 60)).toFixed(1);
 
         // 4. Append the new destination waypoint to the ship's track
         pastTrack.push({ time: arrivalTimeStr, lat: destLat, lng: destLng });
@@ -2880,7 +2911,7 @@ map.on("click", function (e) {
             fillOpacity: 0.9,
             weight: 2
         })
-        .bindTooltip(`${selectedVessel.name} ETA ${arrivalTimeStr}`, { className: "pin-label" })
+        .bindTooltip(`${selectedVessel.name} ETA ${arrivalTimeStr} (${impliedKnots} kn)`, { className: "pin-label" })
         .addTo(vesselLayer);
 
         // 6. Extend the timeline slider max if the new arrival time goes past the current end time
@@ -2897,14 +2928,7 @@ map.on("click", function (e) {
     }
 
     // --- EXISTING MOBILE DISMISS CODE BELOW ---
-    
-
-
-    // Only trigger auto-dismiss on mobile viewports
     if (window.innerWidth < 768) {
-        
-        // Leaflet maps use 'originalEvent' to expose standard DOM events.
-        // If the click hit a leaflet pane container or a UI control, ignore it.
         const target = e.originalEvent.target;
         if (target.closest('.leaflet-marker-icon') || 
             target.closest('.leaflet-popup') || 
@@ -2912,12 +2936,12 @@ map.on("click", function (e) {
             return; 
         }
 
-        // Safe to dismiss panels since empty map canvas space was tapped
         closePanel();
         document.getElementById("filters").classList.remove("mobile-open");
         document.getElementById("listPanel").classList.remove("mobile-open");
     }
 });
+
 
 
 
