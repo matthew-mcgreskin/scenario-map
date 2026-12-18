@@ -667,14 +667,16 @@
 
 
 
-    <select id="arrivalModeSelect" title="How to set arrival time" style="background:#1c324a; border:1px solid rgba(255,255,255,0.2); color:#9ee7dc; border-radius:6px; padding:5px 8px; font-family:'IBM Plex Sans', sans-serif; font-size:12px; cursor:pointer;">
-        <option value="duration" selected>In (mins)</option>
-        <option value="clock">At (HH:MM)</option>
-    </select>
-    <input id="arrivalDurationInput" type="number" min="1" max="1440" value="15" title="Travel duration in minutes" style="width:62px; background:#1c324a; border:1px solid rgba(255,255,255,0.2); color:#fff; border-radius:6px; padding:5px 6px; font-family:'IBM Plex Mono', monospace; font-size:12px;" />
-    <input id="arrivalTimeInput" type="time" title="Exact arrival time (HH:MM)" style="display:none; background:#1c324a; border:1px solid rgba(255,255,255,0.2); color:#fff; border-radius:6px; padding:4px 6px; font-family:'IBM Plex Mono', monospace; font-size:12px;" />
-    <span id="vesselCommandHint" style="font-size:12px; color:#f5ae05; font-weight:600; padding-left:4px;">Click a ship to route</span>
+     <span id="routingInputsWrapper" style="display:none; align-items:center; gap:6px;">
+        <select id="arrivalModeSelect" title="How to set arrival time" style="background:#1c324a; border:1px solid rgba(255,255,255,0.2); color:#9ee7dc; border-radius:6px; padding:5px 8px; font-family:'IBM Plex Sans', sans-serif; font-size:12px; cursor:pointer;">
+            <option value="duration" selected>In (mins)</option>
+            <option value="clock">At (HH:MM)</option>
+        </select>
+        <input id="arrivalDurationInput" type="number" min="1" max="1440" value="15" title="Travel duration in minutes" style="width:62px; background:#1c324a; border:1px solid rgba(255,255,255,0.2); color:#fff; border-radius:6px; padding:5px 6px; font-family:'IBM Plex Mono', monospace; font-size:12px;" />
+        <input id="arrivalTimeInput" type="time" title="Exact arrival time (HH:MM)" style="display:none; background:#1c324a; border:1px solid rgba(255,255,255,0.2); color:#fff; border-radius:6px; padding:4px 6px; font-family:'IBM Plex Mono', monospace; font-size:12px;" />
+    </span>
 
+    <span id="vesselCommandHint" style="font-size:12px; color:#f5ae05; font-weight:600; padding-left:4px;">Click a ship to route</span>
 </div>
 
 
@@ -784,15 +786,13 @@ function selectVesselForRouting(vesselObj) {
 
     selectedVessel = vesselObj;
     const hintEl = document.getElementById("vesselCommandHint");
+    const routingWrapper = document.getElementById("routingInputsWrapper");
 
     if (selectedVessel) {
-
-
-	// Pre-fill the exact clock input to current simulation time + 15 mins
+        // Pre-fill the exact clock input (HH:MM) to current simulation time + 15 mins
         const baseMins = Math.max(smoothClockMinutes, timeToMinutes(selectedVessel.track[0].time));
         const timeInput = document.getElementById("arrivalTimeInput");
-        if (timeInput) timeInput.value = minutesToTimeString(baseMins + 15);
-
+        if (timeInput) timeInput.value = minutesToTimeString(baseMins + 15, false);
 
         // Highlight selected ship with a gold outline
         selectedVessel.ship.setStyle({
@@ -801,9 +801,11 @@ function selectVesselForRouting(vesselObj) {
             weight: 3
         });
         map.getContainer().style.cursor = "crosshair";
-        if (hintEl) hintEl.textContent = `🎯 ${selectedVessel.name}: Click map for destination (Esc to cancel)`;
+        if (routingWrapper) routingWrapper.style.display = "inline-flex";
+        if (hintEl) hintEl.textContent = `🎯 ${selectedVessel.name}: Click map (Esc to cancel)`;
     } else {
         map.getContainer().style.cursor = "";
+        if (routingWrapper) routingWrapper.style.display = "none";
         if (hintEl) hintEl.textContent = "Click a ship to route";
     }
 }
@@ -819,19 +821,31 @@ function getDistanceNM(lat1, lng1, lat2, lng2) {
     return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-function minutesToTimeString(totalMinutes) {
-    const h = Math.floor((totalMinutes / 60) % 24);
-    const m = Math.round(totalMinutes % 60);
-    return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+function minutesToTimeString(totalMinutes, includeSeconds = true) {
+    const totalSeconds = Math.round(totalMinutes * 60);
+    const h = Math.floor((totalSeconds / 3600) % 24);
+    const m = Math.floor((totalSeconds % 3600) / 60);
+    const s = totalSeconds % 60;
+    if (!includeSeconds) {
+        return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+    }
+    return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
-
+function timeToMinutes(timeString) {
+    const parts = timeString.split(":");
+    const h = parseInt(parts[0], 10) || 0;
+    const m = parseInt(parts[1], 10) || 0;
+    const s = parseInt(parts[2], 10) || 0;
+    return h * 60 + m + (s / 60);
+}
 
 document.getElementById("arrivalModeSelect")?.addEventListener("change", (e) => {
     const isClock = e.target.value === "clock";
     document.getElementById("arrivalDurationInput").style.display = isClock ? "none" : "inline-block";
     document.getElementById("arrivalTimeInput").style.display = isClock ? "inline-block" : "none";
 });
+
 
 
 
@@ -1868,13 +1882,15 @@ function advanceSimulation(forceUpdate = false) {
             const nextPoint = vessel.track[1] || firstPoint;
             const heading = getBearing(firstPoint.lat, firstPoint.lng, nextPoint.lat, nextPoint.lng);
 
+            vessel.currentLat = firstPoint.lat;
+            vessel.currentLng = firstPoint.lng;
+
             if (vessel.ship) {
                 vessel.ship.setLatLngs(getShipShape(firstPoint.lat, firstPoint.lng, heading, vessel.length, vessel.beam));
                 updateShipTooltip(vessel, firstPoint.lat, firstPoint.lng);
 
-		const lenA = getSegmentVectorLengthDeg(firstPoint, nextPoint, 10);
-updateShipVector(vessel, firstPoint.lat, firstPoint.lng, heading, lenA, isVisible);
-
+                const lenA = getSegmentVectorLengthDeg(firstPoint, nextPoint, 10);
+                updateShipVector(vessel, firstPoint.lat, firstPoint.lng, heading, lenA, isVisible);
             }
             if (vessel.trackLine) vessel.trackLine.setLatLngs([]);
             return; 
@@ -1886,14 +1902,16 @@ updateShipVector(vessel, firstPoint.lat, firstPoint.lng, heading, lenA, isVisibl
             const prevPoint = vessel.track[totalPoints - 2] || lastPoint;
             const heading = getBearing(prevPoint.lat, prevPoint.lng, lastPoint.lat, lastPoint.lng);
 
+            vessel.currentLat = lastPoint.lat;
+            vessel.currentLng = lastPoint.lng;
+
             if (vessel.ship) {
                 vessel.ship.setLatLngs(getShipShape(lastPoint.lat, lastPoint.lng, heading, vessel.length, vessel.beam));
 
                 vessel.ship.bringToFront();
                 updateShipTooltip(vessel, lastPoint.lat, lastPoint.lng);
 
-	updateShipVector(vessel, lastPoint.lat, lastPoint.lng, heading, 0, false);
-
+                updateShipVector(vessel, lastPoint.lat, lastPoint.lng, heading, 0, false);
             }
             if (vessel.trackLine) vessel.trackLine.setLatLngs(vessel.track.map(p => [p.lat, p.lng]));
             return; 
@@ -1924,6 +1942,9 @@ updateShipVector(vessel, firstPoint.lat, firstPoint.lng, heading, lenA, isVisibl
         const lat = interpolate(currentPoint.lat, nextPoint.lat, vessel.progress);
         const lng = interpolate(currentPoint.lng, nextPoint.lng, vessel.progress);
 
+        vessel.currentLat = lat;
+        vessel.currentLng = lng;
+
         // Smooth heading turn interpolation
         const currentHeading = getBearing(
             currentPoint.lat, currentPoint.lng,
@@ -1951,7 +1972,7 @@ updateShipVector(vessel, firstPoint.lat, firstPoint.lng, heading, lenA, isVisibl
             heading = interpolateAngle(currentHeading, nextHeading, t);
         }
 
-                if (vessel.ship) {
+        if (vessel.ship) {
             const wasPopupOpen = vessel.ship.isPopupOpen();
 
             vessel.ship.setLatLngs(getShipShape(lat, lng, heading, vessel.length, vessel.beam));
@@ -1966,7 +1987,6 @@ updateShipVector(vessel, firstPoint.lat, firstPoint.lng, heading, lenA, isVisibl
             const lenC = getSegmentVectorLengthDeg(currentPoint, nextPoint, 10);
             updateShipVector(vessel, lat, lng, heading, lenC, isVisible);
         }
-
 
         if (vessel.trackLine) {
             const pastPoints = vessel.track
