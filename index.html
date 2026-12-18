@@ -664,6 +664,16 @@
     <button id="toggleShipNames" style="background-color: #f5ae05; color: #0d1b26; font-weight: bold;">Names</button>
     <input type="range" id="timeSlider" min="0" max="100" step="0.1" value="0" />
     <span id="simClock">00:00</span>
+
+
+
+ <select id="commandSpeedKnots" title="Speed for new destinations" style="background:#1c324a; border:1px solid rgba(255,255,255,0.2); color:#9ee7dc; border-radius:6px; padding:5px 8px; font-family:'IBM Plex Mono', monospace; font-size:12px; cursor:pointer;">
+        <option value="6">6 kn</option>
+        <option value="10" selected>10 kn</option>
+        <option value="14">14 kn</option>
+        <option value="18">18 kn</option>
+    </select>
+    <span id="vesselCommandHint" style="font-size:12px; color:#f5ae05; font-weight:600; padding-left:4px;">Click a ship to route</span>
 </div>
 
 
@@ -758,6 +768,55 @@ const vesselLayer = L.layerGroup();
 const activeVessels = [];
 let vesselsLoaded = false;
 let showShipNames = true;
+
+let selectedVessel = null;
+
+function selectVesselForRouting(vesselObj) {
+    // Reset highlight on previously selected ship
+    if (selectedVessel && selectedVessel.ship) {
+        selectedVessel.ship.setStyle({
+            color: selectedVessel.originalColor,
+            opacity: 0,
+            weight: 24
+        });
+    }
+
+    selectedVessel = vesselObj;
+    const hintEl = document.getElementById("vesselCommandHint");
+
+    if (selectedVessel) {
+        // Highlight selected ship with a gold outline
+        selectedVessel.ship.setStyle({
+            color: "#f5ae05",
+            opacity: 1,
+            weight: 3
+        });
+        map.getContainer().style.cursor = "crosshair";
+        if (hintEl) hintEl.textContent = `🎯 ${selectedVessel.name}: Click map for destination (Esc to cancel)`;
+    } else {
+        map.getContainer().style.cursor = "";
+        if (hintEl) hintEl.textContent = "Click a ship to route";
+    }
+}
+
+// Haversine distance in Nautical Miles
+function getDistanceNM(lat1, lng1, lat2, lng2) {
+    const R = 3440.065; // Earth radius in nautical miles
+    const dLat = (lat2 - lat1) * Math.PI / 180;
+    const dLng = (lng2 - lng1) * Math.PI / 180;
+    const a = Math.sin(dLat / 2) ** 2 +
+              Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+              Math.sin(dLng / 2) ** 2;
+    return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function minutesToTimeString(totalMinutes) {
+    const h = Math.floor((totalMinutes / 60) % 24);
+    const m = Math.round(totalMinutes % 60);
+    return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+
 
 
 
@@ -863,7 +922,8 @@ async function loadScenarioManifest() {
 }
 
 async function switchScenario(feedUrl) {
-    // 1. Stop playback & reset play button
+    // 1. Stop playback, clear active ship selection & reset play button
+    selectVesselForRouting(null);
     simulationRunning = false;
     isInitialized = false;
     const ppBtn = document.getElementById("playPauseReplay");
@@ -903,9 +963,10 @@ vesselLayer.on("add", async () => {
 
 
 vesselLayer.on("remove", () => {
+    selectVesselForRouting(null);
     simulationRunning = false;
-    const ppBtn = document.getElementById("playPauseReplay"); // <-- ADD THIS LINE
-    if (ppBtn) ppBtn.textContent = "▶ Play";                  // <-- ADD THIS LINE
+    const ppBtn = document.getElementById("playPauseReplay");
+    if (ppBtn) ppBtn.textContent = "▶ Play";
     document.getElementById("replayControls").style.display = "none";
     document.getElementById("filters").style.display = "";
 });
@@ -1683,8 +1744,9 @@ document.getElementById("simClock").textContent =
             interactive: false
         }).addTo(vesselLayer);
 
-                    activeVessels.push({
+                        const vesselObj = {
                 name: vessel.name.trim(),
+                originalColor: vessel.Colour || "#90EE90",
                 length: vesselLength,
                 beam: vesselBeam,
                 ship: ship,
@@ -1694,9 +1756,25 @@ document.getElementById("simClock").textContent =
                 vectorLine: vectorLine,
                 vectorArrow: vectorArrow,
                 track: vessel.track,
+                originalTrack: vessel.track.map(p => ({ ...p })),
+                destMarker: null,
                 currentIndex: 0,
                 progress: 0
-            });
+            };
+
+            ship.on("click", (e) => {
+    L.DomEvent.stopPropagation(e);
+    if (selectedVessel === vesselObj) {
+        selectVesselForRouting(null);
+    } else {
+        selectVesselForRouting(vesselObj);
+    }
+});
+
+
+            activeVessels.push(vesselObj);
+
+
 
 
 
@@ -2458,10 +2536,12 @@ function updateShipVector(vessel, lat, lng, heading, lengthDeg, isVisible) {
 
 
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") {
-        closePanel();
-      }
-    });
+  if (e.key === "Escape") {
+    closePanel();
+    selectVesselForRouting(null);
+  }
+});
+
 
 Promise.all([
     loadPortsFeed(),
@@ -2573,6 +2653,7 @@ playPauseBtn.addEventListener("click", () => {
 
 // 4. Reset Button
 document.getElementById("resetReplay").addEventListener("click", () => {
+    selectVesselForRouting(null);
     simulationRunning = false;
     lastFrameTimestamp = null;
     isInitialized = false;
@@ -2580,6 +2661,17 @@ document.getElementById("resetReplay").addEventListener("click", () => {
 
     // Loop: resets each individual ship
     activeVessels.forEach(vessel => {
+        // Restore preloaded JSON waypoints
+        if (vessel.originalTrack) {
+            vessel.track = vessel.originalTrack.map(p => ({ ...p }));
+        }
+
+        // Remove any custom destination target ring
+        if (vessel.destMarker) {
+            vesselLayer.removeLayer(vessel.destMarker);
+            vessel.destMarker = null;
+        }
+
         if (!vessel.track || vessel.track.length === 0) return;
 
         vessel.currentIndex = 0;
@@ -2594,21 +2686,21 @@ document.getElementById("resetReplay").addEventListener("click", () => {
         const nextPoint = vessel.track[1] || startPoint;
         const initialHeading = getBearing(startPoint.lat, startPoint.lng, nextPoint.lat, nextPoint.lng);
 
-       vessel.ship.setLatLngs(
-    getShipShape(
-        startPoint.lat,
-        startPoint.lng,
-        initialHeading,
-        vessel.length,
-        vessel.beam
-    )
-);
+        vessel.ship.setLatLngs(
+            getShipShape(
+                startPoint.lat,
+                startPoint.lng,
+                initialHeading,
+                vessel.length,
+                vessel.beam
+            )
+        );
 
         updateShipTooltip(vessel, startPoint.lat, startPoint.lng);
-	const initLen = getSegmentVectorLengthDeg(startPoint, nextPoint, 10);
-updateShipVector(vessel, startPoint.lat, startPoint.lng, initialHeading, initLen, true);
-
+        const initLen = getSegmentVectorLengthDeg(startPoint, nextPoint, 10);
+        updateShipVector(vessel, startPoint.lat, startPoint.lng, initialHeading, initLen, true);
     });
+
 
        simulationTime = simulationStartTime;
     smoothClockMinutes = timeToMinutes(simulationStartTime);
@@ -2749,6 +2841,65 @@ window.requestAnimationFrame(() => {
 
 
 map.on("click", function (e) {
+    // --- NEW: Assign destination if a ship is currently selected ---
+    if (map.hasLayer(vesselLayer) && selectedVessel) {
+        const destLat = Number(e.latlng.lat.toFixed(5));
+        const destLng = Number(e.latlng.lng.toFixed(5));
+
+        // 1. Get the ship's exact current coordinates on the map right now
+        const bounds = selectedVessel.ship.getBounds();
+        const currentLat = bounds.getCenter().lat;
+        const currentLng = bounds.getCenter().lng;
+
+        // 2. Keep all past waypoints up to the current simulation clock, then anchor "now"
+        const currentMins = Math.max(smoothClockMinutes, timeToMinutes(selectedVessel.track[0].time));
+        const currentTimeStr = minutesToTimeString(currentMins);
+
+        const pastTrack = selectedVessel.track.filter(p => timeToMinutes(p.time) < currentMins);
+        pastTrack.push({ time: currentTimeStr, lat: currentLat, lng: currentLng });
+
+        // 3. Calculate arrival time based on distance and selected knots
+        const speedKnots = parseFloat(document.getElementById("commandSpeedKnots")?.value) || 10;
+        const distNM = getDistanceNM(currentLat, currentLng, destLat, destLng);
+        const travelMinutes = Math.max(1, Math.round((distNM / speedKnots) * 60));
+        const arrivalMins = currentMins + travelMinutes;
+        const arrivalTimeStr = minutesToTimeString(arrivalMins);
+
+        // 4. Append the new destination waypoint to the ship's track
+        pastTrack.push({ time: arrivalTimeStr, lat: destLat, lng: destLng });
+        selectedVessel.track = pastTrack;
+
+        // 5. Draw/move a small target ring at the clicked destination
+        if (selectedVessel.destMarker) {
+            vesselLayer.removeLayer(selectedVessel.destMarker);
+        }
+        selectedVessel.destMarker = L.circleMarker([destLat, destLng], {
+            radius: 5,
+            color: selectedVessel.originalColor,
+            fillColor: "#0b1c2c",
+            fillOpacity: 0.9,
+            weight: 2
+        })
+        .bindTooltip(`${selectedVessel.name} ETA ${arrivalTimeStr}`, { className: "pin-label" })
+        .addTo(vesselLayer);
+
+        // 6. Extend the timeline slider max if the new arrival time goes past the current end time
+        if (arrivalMins > timeToMinutes(simulationEndTime)) {
+            simulationEndTime = arrivalTimeStr;
+            const slider = document.getElementById("timeSlider");
+            if (slider) slider.max = arrivalMins;
+        }
+
+        // Refresh ship heading arrow immediately and deselect
+        advanceSimulation(true);
+        selectVesselForRouting(null);
+        return;
+    }
+
+    // --- EXISTING MOBILE DISMISS CODE BELOW ---
+    
+
+
     // Only trigger auto-dismiss on mobile viewports
     if (window.innerWidth < 768) {
         
