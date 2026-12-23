@@ -1791,7 +1791,7 @@ document.getElementById("simClock").textContent =
                 progress: 0
             };
 
-            ship.on("click", (e) => {
+  ship.on("mousedown", (e) => {
     L.DomEvent.stopPropagation(e);
     if (selectedVessel === vesselObj) {
         selectVesselForRouting(null);
@@ -1799,6 +1799,8 @@ document.getElementById("simClock").textContent =
         selectVesselForRouting(vesselObj);
     }
 });
+
+
 
 
             activeVessels.push(vesselObj);
@@ -1908,7 +1910,7 @@ function advanceSimulation(forceUpdate = false) {
             if (vessel.ship) {
                 vessel.ship.setLatLngs(getShipShape(lastPoint.lat, lastPoint.lng, heading, vessel.length, vessel.beam));
 
-                vessel.ship.bringToFront();
+                
                 updateShipTooltip(vessel, lastPoint.lat, lastPoint.lng);
 
                 updateShipVector(vessel, lastPoint.lat, lastPoint.lng, heading, 0, false);
@@ -1977,7 +1979,7 @@ function advanceSimulation(forceUpdate = false) {
 
             vessel.ship.setLatLngs(getShipShape(lat, lng, heading, vessel.length, vessel.beam));
 
-            vessel.ship.bringToFront();
+            
             updateShipTooltip(vessel, lat, lng);
 
             if (wasPopupOpen) {
