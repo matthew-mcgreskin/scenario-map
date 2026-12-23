@@ -857,16 +857,6 @@ let replaySpeed = 1 / 60;
 let smoothClockMinutes = 0; // Tracks the continuous float time for rendering
 let isInitialized = false;
 
-function timeToMinutes(timeString) {
-
-    const parts = timeString.split(":");
-
-    return (
-        parseInt(parts[0], 10) * 60 +
-        parseInt(parts[1], 10)
-    );
-
-}
 
 const coordsLayer = L.layerGroup();
 let showCursorCoords = false; // Set to true if you want it on by default
@@ -1773,8 +1763,23 @@ document.getElementById("simClock").textContent =
             interactive: false
         }).addTo(vesselLayer);
 
-                        const vesselObj = {
+              const shipTypeField = vessel["Ship Type"] ?? vessel.ShipType ?? vessel.shipType ?? vessel.type;
+            const rawType = String(
+                (typeof shipTypeField === "object" && shipTypeField !== null)
+                    ? (shipTypeField.Value ?? "")
+                    : (shipTypeField ?? "")
+            ).trim().toLowerCase();
+
+            const isTug = rawType === "tug";
+
+            const vesselObj = {
                 name: vessel.name.trim(),
+                type: isTug ? "tug" : "ship",
+                attachedTo: null,
+                snapOffset: null,
+                currentLat: currentPoint.lat,
+                currentLng: currentPoint.lng,
+                currentHeading: heading,
                 originalColor: vessel.Colour || "#90EE90",
                 length: vesselLength,
                 beam: vesselBeam,
@@ -1790,6 +1795,8 @@ document.getElementById("simClock").textContent =
                 currentIndex: 0,
                 progress: 0
             };
+
+
 
   ship.on("mousedown", (e) => {
     L.DomEvent.stopPropagation(e);
@@ -1847,15 +1854,17 @@ document.getElementById("simClock").textContent =
             }
         }
 
-        selectedVessel.attachedTo = vesselObj;
+                selectedVessel.attachedTo = vesselObj;
         selectedVessel.snapOffset = {
             fore: snapFore,
             stbd: snapStbd,
             headingOffset: headingOffset
         };
 
+        advanceSimulation(true);
         selectVesselForRouting(null);
         return;
+;
     }
 
     // Normal vessel selection
@@ -1926,39 +1935,10 @@ function advanceSimulation(forceUpdate = false) {
 
     const clockMinutes = smoothClockMinutes;
 
+    // 1. Update all independent ships first
     activeVessels.forEach(vessel => {
         if (!vessel || !vessel.track || vessel.track.length === 0) return;
-
-        // ⬇️ 1. HANDLE SNAPPED / ATTACHED TUGS ⬇️
-        if (vessel.attachedTo) {
-            const parent = vessel.attachedTo;
-            const parentHeading = parent.currentHeading || 0;
-            const rad = parentHeading * Math.PI / 180;
-
-            const dLat = (vessel.snapOffset.fore * Math.cos(rad) - vessel.snapOffset.stbd * Math.sin(rad)) / 111320;
-            const dLng = (vessel.snapOffset.fore * Math.sin(rad) + vessel.snapOffset.stbd * Math.cos(rad)) / (111320 * Math.cos(parent.currentLat * Math.PI / 180));
-
-            const tugLat = parent.currentLat + dLat;
-            const tugLng = parent.currentLng + dLng;
-            const tugHeading = (parentHeading + (vessel.snapOffset.headingOffset || 0) + 360) % 360;
-
-            vessel.currentLat = tugLat;
-            vessel.currentLng = tugLng;
-            vessel.currentHeading = tugHeading;
-
-            if (vessel.ship) {
-                vessel.ship.setOpacity(1);
-                vessel.ship.setLatLngs(getShipShape(tugLat, tugLng, tugHeading, vessel.length, vessel.beam));
-                updateShipTooltip(vessel, tugLat, tugLng);
-                updateShipVector(vessel, tugLat, tugLng, tugHeading, 0, false);
-            }
-            const tooltipEl = vessel.ship?.getTooltip()?.getElement();
-            if (tooltipEl) {
-                tooltipEl.style.display = showShipNames ? "" : "none";
-            }
-            return; // Skip normal AIS track movement while attached
-        }
-        // ⬆️ END OF ATTACHED TUG BLOCK ⬆️
+        if (vessel.attachedTo) return; // Handled in pass 2 after parent ships update
 
         const totalPoints = vessel.track.length;
         const totalStartMinutes = timeToMinutes(vessel.track[0].time);
@@ -1984,7 +1964,7 @@ function advanceSimulation(forceUpdate = false) {
 
             vessel.currentLat = firstPoint.lat;
             vessel.currentLng = firstPoint.lng;
-            vessel.currentHeading = heading; // <-- Added so tugs can read parent heading
+            vessel.currentHeading = heading;
 
             if (vessel.ship) {
                 vessel.ship.setLatLngs(getShipShape(firstPoint.lat, firstPoint.lng, heading, vessel.length, vessel.beam));
@@ -2005,7 +1985,7 @@ function advanceSimulation(forceUpdate = false) {
 
             vessel.currentLat = lastPoint.lat;
             vessel.currentLng = lastPoint.lng;
-            vessel.currentHeading = heading; // <-- Added so tugs can read parent heading
+            vessel.currentHeading = heading;
 
             if (vessel.ship) {
                 vessel.ship.setLatLngs(getShipShape(lastPoint.lat, lastPoint.lng, heading, vessel.length, vessel.beam));
@@ -2071,7 +2051,7 @@ function advanceSimulation(forceUpdate = false) {
             heading = interpolateAngle(currentHeading, nextHeading, t);
         }
 
-        vessel.currentHeading = heading; // <-- Added so tugs can read parent heading
+        vessel.currentHeading = heading;
 
         if (vessel.ship) {
             const wasPopupOpen = vessel.ship.isPopupOpen();
@@ -2095,7 +2075,39 @@ function advanceSimulation(forceUpdate = false) {
             vessel.trackLine.setLatLngs(pastPoints);
         }
     });
+
+    // 2. Sync all attached tugs AFTER parent ships have updated for this frame
+    activeVessels.forEach(vessel => {
+        if (!vessel || !vessel.attachedTo) return;
+
+        const parent = vessel.attachedTo;
+        const parentHeading = parent.currentHeading || 0;
+        const rad = parentHeading * Math.PI / 180;
+
+        const dLat = (vessel.snapOffset.fore * Math.cos(rad) - vessel.snapOffset.stbd * Math.sin(rad)) / 111320;
+        const dLng = (vessel.snapOffset.fore * Math.sin(rad) + vessel.snapOffset.stbd * Math.cos(rad)) / (111320 * Math.cos(parent.currentLat * Math.PI / 180));
+
+        const tugLat = parent.currentLat + dLat;
+        const tugLng = parent.currentLng + dLng;
+        const tugHeading = (parentHeading + (vessel.snapOffset.headingOffset || 0) + 360) % 360;
+
+        vessel.currentLat = tugLat;
+        vessel.currentLng = tugLng;
+        vessel.currentHeading = tugHeading;
+
+        if (vessel.ship) {
+            vessel.ship.setOpacity(1);
+            vessel.ship.setLatLngs(getShipShape(tugLat, tugLng, tugHeading, vessel.length, vessel.beam));
+            updateShipTooltip(vessel, tugLat, tugLng);
+            updateShipVector(vessel, tugLat, tugLng, tugHeading, 0, false);
+        }
+        const tooltipEl = vessel.ship?.getTooltip()?.getElement();
+        if (tooltipEl) {
+            tooltipEl.style.display = showShipNames ? "" : "none";
+        }
+    });
 }
+
 
 
 
@@ -2793,12 +2805,16 @@ document.getElementById("resetReplay").addEventListener("click", () => {
     isInitialized = false;
     if (playPauseBtn) playPauseBtn.textContent = "▶ Play";
 
-    // Loop: resets each individual ship
+        // Loop: resets each individual ship
     activeVessels.forEach(vessel => {
+        vessel.attachedTo = null;
+        vessel.snapOffset = null;
+
         // Restore preloaded JSON waypoints
         if (vessel.originalTrack) {
             vessel.track = vessel.originalTrack.map(p => ({ ...p }));
         }
+
 
         // Remove any custom destination target ring
         if (vessel.destMarker) {
@@ -2975,15 +2991,20 @@ window.requestAnimationFrame(() => {
 
 
 map.on("click", function (e) {
-    // --- NEW: Assign destination if a ship is currently selected ---
+        // --- NEW: Assign destination if a ship is currently selected ---
     if (map.hasLayer(vesselLayer) && selectedVessel) {
+        if (selectedVessel.attachedTo) {
+            selectedVessel.attachedTo = null;
+            selectedVessel.snapOffset = null;
+        }
+
         const destLat = Number(e.latlng.lat.toFixed(5));
         const destLng = Number(e.latlng.lng.toFixed(5));
 
         // 1. Get the ship's exact current coordinates on the map right now
-        const bounds = selectedVessel.ship.getBounds();
-        const currentLat = bounds.getCenter().lat;
-        const currentLng = bounds.getCenter().lng;
+        const currentLat = selectedVessel.currentLat ?? selectedVessel.ship.getBounds().getCenter().lat;
+        const currentLng = selectedVessel.currentLng ?? selectedVessel.ship.getBounds().getCenter().lng;
+
 
         // 2. Keep all past waypoints up to the current simulation clock, then anchor "now"
         const currentMins = smoothClockMinutes;
