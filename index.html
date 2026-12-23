@@ -1793,12 +1793,79 @@ document.getElementById("simClock").textContent =
 
   ship.on("mousedown", (e) => {
     L.DomEvent.stopPropagation(e);
+
+    // If a TUG is currently selected and you click a SHIP, snap the tug to a fixed zone
+    if (selectedVessel && selectedVessel.type === "tug" && vesselObj.type === "ship") {
+        const shipCenter = L.latLng(vesselObj.currentLat, vesselObj.currentLng);
+        const clickPoint = e.latlng;
+
+        // Convert click position into meters relative to ship center
+        const dLat = (clickPoint.lat - shipCenter.lat) * 111320;
+        const dLng = (clickPoint.lng - shipCenter.lng) * 111320 * Math.cos(shipCenter.lat * Math.PI / 180);
+        const rad = (vesselObj.currentHeading || 0) * Math.PI / 180;
+
+        // Project onto ship's local axes: fore (+ ahead, - astern) and stbd (+ right, - left)
+        const clickFore = dLat * Math.cos(rad) + dLng * Math.sin(rad);
+        const clickStbd = -dLat * Math.sin(rad) + dLng * Math.cos(rad);
+
+        const shipHalfLen = (vesselObj.Length || 100) / 2;
+        const shipHalfBeam = (vesselObj.Beam || 16) / 2;
+        const tugHalfLen = (selectedVessel.Length || 25) / 2;
+        const tugHalfBeam = (selectedVessel.Beam || 11) / 2;
+
+        // Configurable gaps (in meters)
+        const bowSternGap = 25; // Larger gap ahead of stem or behind stern (towline space)
+        const sideGap = 2;      // Small fender gap when alongside port/starboard
+
+        let snapFore = 0;
+        let snapStbd = 0;
+        let headingOffset = 0;  // 0 = parallel to ship, 90/-90 = pushing perpendicular
+
+        // Front 25% of hull -> Snap to STEM (Bow)
+        if (clickFore > shipHalfLen * 0.5) {
+            snapFore = shipHalfLen + tugHalfLen + bowSternGap;
+            snapStbd = 0;
+            headingOffset = 0; // Facing forward in line with bow
+        }
+        // Rear 25% of hull -> Snap to STERN
+        else if (clickFore < -shipHalfLen * 0.5) {
+            snapFore = -(shipHalfLen + tugHalfLen + bowSternGap);
+            snapStbd = 0;
+            headingOffset = 0; // Facing forward behind stern (change to 180 if stern-first)
+        }
+        // Middle 50% of hull -> Snap to PORT or STARBOARD side
+        else {
+            snapFore = 0; // Centered amidships (or use clickFore to keep fore/aft spot along side)
+            if (clickStbd >= 0) {
+                // Starboard side
+                snapStbd = shipHalfBeam + tugHalfBeam + sideGap;
+                headingOffset = 0; // Parallel alongside (use -90 to push nose-in)
+            } else {
+                // Port side
+                snapStbd = -(shipHalfBeam + tugHalfBeam + sideGap);
+                headingOffset = 0; // Parallel alongside (use +90 to push nose-in)
+            }
+        }
+
+        selectedVessel.attachedTo = vesselObj;
+        selectedVessel.snapOffset = {
+            fore: snapFore,
+            stbd: snapStbd,
+            headingOffset: headingOffset
+        };
+
+        selectVesselForRouting(null);
+        return;
+    }
+
+    // Normal vessel selection
     if (selectedVessel === vesselObj) {
         selectVesselForRouting(null);
     } else {
         selectVesselForRouting(vesselObj);
     }
 });
+
 
 
 
@@ -1862,6 +1929,37 @@ function advanceSimulation(forceUpdate = false) {
     activeVessels.forEach(vessel => {
         if (!vessel || !vessel.track || vessel.track.length === 0) return;
 
+        // ⬇️ 1. HANDLE SNAPPED / ATTACHED TUGS ⬇️
+        if (vessel.attachedTo) {
+            const parent = vessel.attachedTo;
+            const parentHeading = parent.currentHeading || 0;
+            const rad = parentHeading * Math.PI / 180;
+
+            const dLat = (vessel.snapOffset.fore * Math.cos(rad) - vessel.snapOffset.stbd * Math.sin(rad)) / 111320;
+            const dLng = (vessel.snapOffset.fore * Math.sin(rad) + vessel.snapOffset.stbd * Math.cos(rad)) / (111320 * Math.cos(parent.currentLat * Math.PI / 180));
+
+            const tugLat = parent.currentLat + dLat;
+            const tugLng = parent.currentLng + dLng;
+            const tugHeading = (parentHeading + (vessel.snapOffset.headingOffset || 0) + 360) % 360;
+
+            vessel.currentLat = tugLat;
+            vessel.currentLng = tugLng;
+            vessel.currentHeading = tugHeading;
+
+            if (vessel.ship) {
+                vessel.ship.setOpacity(1);
+                vessel.ship.setLatLngs(getShipShape(tugLat, tugLng, tugHeading, vessel.length, vessel.beam));
+                updateShipTooltip(vessel, tugLat, tugLng);
+                updateShipVector(vessel, tugLat, tugLng, tugHeading, 0, false);
+            }
+            const tooltipEl = vessel.ship?.getTooltip()?.getElement();
+            if (tooltipEl) {
+                tooltipEl.style.display = showShipNames ? "" : "none";
+            }
+            return; // Skip normal AIS track movement while attached
+        }
+        // ⬆️ END OF ATTACHED TUG BLOCK ⬆️
+
         const totalPoints = vessel.track.length;
         const totalStartMinutes = timeToMinutes(vessel.track[0].time);
         const totalEndMinutes = timeToMinutes(vessel.track[totalPoints - 1].time);
@@ -1886,6 +1984,7 @@ function advanceSimulation(forceUpdate = false) {
 
             vessel.currentLat = firstPoint.lat;
             vessel.currentLng = firstPoint.lng;
+            vessel.currentHeading = heading; // <-- Added so tugs can read parent heading
 
             if (vessel.ship) {
                 vessel.ship.setLatLngs(getShipShape(firstPoint.lat, firstPoint.lng, heading, vessel.length, vessel.beam));
@@ -1906,13 +2005,11 @@ function advanceSimulation(forceUpdate = false) {
 
             vessel.currentLat = lastPoint.lat;
             vessel.currentLng = lastPoint.lng;
+            vessel.currentHeading = heading; // <-- Added so tugs can read parent heading
 
             if (vessel.ship) {
                 vessel.ship.setLatLngs(getShipShape(lastPoint.lat, lastPoint.lng, heading, vessel.length, vessel.beam));
-
-                
                 updateShipTooltip(vessel, lastPoint.lat, lastPoint.lng);
-
                 updateShipVector(vessel, lastPoint.lat, lastPoint.lng, heading, 0, false);
             }
             if (vessel.trackLine) vessel.trackLine.setLatLngs(vessel.track.map(p => [p.lat, p.lng]));
@@ -1974,12 +2071,12 @@ function advanceSimulation(forceUpdate = false) {
             heading = interpolateAngle(currentHeading, nextHeading, t);
         }
 
+        vessel.currentHeading = heading; // <-- Added so tugs can read parent heading
+
         if (vessel.ship) {
             const wasPopupOpen = vessel.ship.isPopupOpen();
 
             vessel.ship.setLatLngs(getShipShape(lat, lng, heading, vessel.length, vessel.beam));
-
-            
             updateShipTooltip(vessel, lat, lng);
 
             if (wasPopupOpen) {
