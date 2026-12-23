@@ -1802,12 +1802,12 @@ const isTug = rawType === "tug";
   ship.on("mousedown", (e) => {
     L.DomEvent.stopPropagation(e);
 
-    // If a TUG is currently selected and you click a SHIP, snap the tug to a fixed zone
-    if (selectedVessel && selectedVessel.type === "tug" && vesselObj.type === "ship") {
+    // If a TUG is currently selected and you click ANY non-tug ship, snap it!
+    if (selectedVessel && selectedVessel.type === "tug" && vesselObj.type !== "tug") {
         const shipCenter = L.latLng(vesselObj.currentLat, vesselObj.currentLng);
         const clickPoint = e.latlng;
 
-        // Convert click position into meters relative to ship center
+        // Convert click offset from ship center into meters
         const dLat = (clickPoint.lat - shipCenter.lat) * 111320;
         const dLng = (clickPoint.lng - shipCenter.lng) * 111320 * Math.cos(shipCenter.lat * Math.PI / 180);
         const rad = (vesselObj.currentHeading || 0) * Math.PI / 180;
@@ -1821,60 +1821,51 @@ const isTug = rawType === "tug";
         const tugHalfLen = (selectedVessel.length || 25) / 2;
         const tugHalfBeam = (selectedVessel.beam || 11) / 2;
 
-        // Configurable gaps (in meters)
-        const bowSternGap = 25; // Larger gap ahead of stem or behind stern (towline space)
-        const sideGap = 2;      // Small fender gap when alongside port/starboard
+        const bowSternGap = 25; // Larger gap ahead/astern (meters)
+        const sideGap = 2;      // Small gap alongside hull (meters)
 
         let snapFore = 0;
         let snapStbd = 0;
-        let headingOffset = 0;  // 0 = parallel to ship, 90/-90 = pushing perpendicular
 
-        // Front 25% of hull -> Snap to STEM (Bow)
         if (clickFore > shipHalfLen * 0.5) {
+            // Stem (Bow)
             snapFore = shipHalfLen + tugHalfLen + bowSternGap;
-            snapStbd = 0;
-            headingOffset = 0; // Facing forward in line with bow
-        }
-        // Rear 25% of hull -> Snap to STERN
-        else if (clickFore < -shipHalfLen * 0.5) {
+        } else if (clickFore < -shipHalfLen * 0.5) {
+            // Stern
             snapFore = -(shipHalfLen + tugHalfLen + bowSternGap);
-            snapStbd = 0;
-            headingOffset = 0; // Facing forward behind stern (change to 180 if stern-first)
-        }
-        // Middle 50% of hull -> Snap to PORT or STARBOARD side
-        else {
-            snapFore = 0; // Centered amidships (or use clickFore to keep fore/aft spot along side)
-            if (clickStbd >= 0) {
-                // Starboard side
-                snapStbd = shipHalfBeam + tugHalfBeam + sideGap;
-                headingOffset = 0; // Parallel alongside (use -90 to push nose-in)
-            } else {
-                // Port side
-                snapStbd = -(shipHalfBeam + tugHalfBeam + sideGap);
-                headingOffset = 0; // Parallel alongside (use +90 to push nose-in)
-            }
+        } else {
+            // Port or Starboard side
+            snapStbd = (clickStbd >= 0 ? 1 : -1) * (shipHalfBeam + tugHalfBeam + sideGap);
         }
 
-                selectedVessel.attachedTo = vesselObj;
+        selectedVessel.attachedTo = vesselObj;
         selectedVessel.snapOffset = {
             fore: snapFore,
             stbd: snapStbd,
-            headingOffset: headingOffset
+            headingOffset: 0
         };
+
+        // Ensure the tug keeps its original cyan/blue fill color
+        selectedVessel.ship.setStyle({
+            fillColor: selectedVessel.originalColor,
+            color: selectedVessel.originalColor,
+            opacity: 0,
+            weight: 24
+        });
 
         advanceSimulation(true);
         selectVesselForRouting(null);
         return;
-;
     }
 
-    // Normal vessel selection
+    // Normal selection toggle
     if (selectedVessel === vesselObj) {
         selectVesselForRouting(null);
     } else {
         selectVesselForRouting(vesselObj);
     }
 });
+
 
 
 
