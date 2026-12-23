@@ -1808,10 +1808,10 @@ document.getElementById("simClock").textContent =
         const clickFore = dLat * Math.cos(rad) + dLng * Math.sin(rad);
         const clickStbd = -dLat * Math.sin(rad) + dLng * Math.cos(rad);
 
-        const shipHalfLen = (vesselObj.Length || 100) / 2;
-        const shipHalfBeam = (vesselObj.Beam || 16) / 2;
-        const tugHalfLen = (selectedVessel.Length || 25) / 2;
-        const tugHalfBeam = (selectedVessel.Beam || 11) / 2;
+        const shipHalfLen = (vesselObj.length || 100) / 2;
+        const shipHalfBeam = (vesselObj.beam || 16) / 2;
+        const tugHalfLen = (selectedVessel.length || 25) / 2;
+        const tugHalfBeam = (selectedVessel.beam || 11) / 2;
 
         // Configurable gaps (in meters)
         const bowSternGap = 25; // Larger gap ahead of stem or behind stern (towline space)
