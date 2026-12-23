@@ -2887,7 +2887,7 @@ map.on("click", function (e) {
         const currentLng = bounds.getCenter().lng;
 
         // 2. Keep all past waypoints up to the current simulation clock, then anchor "now"
-        const currentMins = Math.max(smoothClockMinutes, timeToMinutes(selectedVessel.track[0].time));
+        const currentMins = smoothClockMinutes;
         const currentTimeStr = minutesToTimeString(currentMins);
 
         const pastTrack = selectedVessel.track.filter(p => timeToMinutes(p.time) < currentMins);
