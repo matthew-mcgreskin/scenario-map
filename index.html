@@ -1763,14 +1763,15 @@ document.getElementById("simClock").textContent =
             interactive: false
         }).addTo(vesselLayer);
 
-              const shipTypeField = vessel["Ship Type"] ?? vessel.ShipType ?? vessel.shipType ?? vessel.type;
-            const rawType = String(
-                (typeof shipTypeField === "object" && shipTypeField !== null)
-                    ? (shipTypeField.Value ?? "")
-                    : (shipTypeField ?? "")
-            ).trim().toLowerCase();
+              const shipTypeField = vessel.Type ?? vessel.type ?? vessel["Ship Type"] ?? vessel.ShipType ?? vessel.shipType;
+const rawType = String(
+    (typeof shipTypeField === "object" && shipTypeField !== null)
+        ? (shipTypeField.Value ?? "")
+        : (shipTypeField ?? "")
+).trim().toLowerCase();
 
-            const isTug = rawType === "tug";
+const isTug = rawType === "tug";
+
 
             const vesselObj = {
                 name: vessel.name.trim(),
